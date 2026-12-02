@@ -113,6 +113,10 @@ lint-process(process_path="./folder/12345_MyProcess.conv.json")
 pull-process(process_id=12345678)
 ```
 
+### Process index in CLAUDE.md
+
+`pull-folder` and `push-process` list every process of the stage in the project's `CLAUDE.md`, which loads into every session (about 55k tokens on 1,700 processes). Only when the user asks to stop or shrink it: in `~/.corezoid/config.json`, find the `folders` entry whose `root_path` is the project folder and add one line, `"process_index": "file"` (index goes to `.corezoid/process-index.md`, not auto-loaded) or `"off"` (no index). Change that line only — the file holds credentials — and tell the user it takes effect on the next `pull-folder` or `push-process`. Absent or `"inline"` keeps the default.
+
 ## Specialized Skills
 
 For domain-specific workflows use the specialized skills:
