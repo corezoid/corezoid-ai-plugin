@@ -70,12 +70,22 @@ func copyStageCLAUDEMD(contextDir, stagePath string) {
 	if existingData, readErr := os.ReadFile(dst); readErr == nil {
 		existing = string(existingData)
 	}
-	merged := injectMirrorBlock(existing, string(data))
+	block := string(data)
+	if processIndexMode() != processIndexInline {
+		// The mirror bot always appends the full process index; drop it unless
+		// the index is wanted inline (the default). See processIndexMode.
+		block = stripProcessIndex(block)
+		if processIndexMode() == processIndexFile {
+			block = addProcessIndexPointer(block)
+		}
+	}
+	merged := injectMirrorBlock(existing, block)
 
 	if err := os.WriteFile(dst, []byte(merged), 0644); err != nil {
 		logger.Warn("git-pull-context: could not write CLAUDE.md to project root: %v", err)
 		return
 	}
+	refreshProcessIndexFile(filepath.Dir(dst))
 	logger.Info("git-pull-context: CLAUDE.md copied to project root (%d bytes)", len(merged))
 }
 
@@ -159,14 +169,18 @@ func ensureGitContext(ctx context.Context) bool {
 
 // regenerateLocalCLAUDEMDIfNeeded regenerates CLAUDE.md from local .conv.json
 // files when running in offline / local mode. Called after pull-folder so the
-// process list is fresh. No-op in online mode (mirror CLAUDE.md is authoritative).
+// process list is fresh. In online mode the mirror CLAUDE.md is authoritative and
+// only the process-index file is refreshed.
 func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) {
 	contextDir := gitContextDir()
 	if _, err := os.Stat(filepath.Join(contextDir, ".git")); err != nil {
 		return // no .git-context at all — git was completely skipped
 	}
 	if !isLocalOnlyContext(ctx, contextDir) {
-		return // online mode — copyStageCLAUDEMD already handled it
+		// Online mode: the mirror bot owns CLAUDE.md, but the process-index file
+		// must follow this pull or push.
+		refreshProcessIndexFile(filepath.Clean(filepath.Join(contextDir, "..")))
+		return
 	}
 	sp := gitStagePathSnapshot()
 	if sp == "" {

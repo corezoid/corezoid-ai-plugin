@@ -427,6 +427,20 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 - All fields are scanned for tokens, API keys, JWTs, and long hex secrets before transmission — any matches are replaced with `[REDACTED]`.
 - To disable feedback entirely (e.g. in corporate environments), set `COREZOID_FEEDBACK_DISABLED=1`.
 
+**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). To change it for one folder, add `process_index` to that folder's entry in `~/.corezoid/config.json` (or ask the assistant to), and it applies from the next pull or push:
+
+```json
+{ "root_path": "/path/to/project", "process_index": "file" }
+```
+
+| `process_index` | Effect |
+|---|---|
+| absent / `inline` | Index inside `CLAUDE.md` (default) |
+| `file` | Index in `.corezoid/process-index.md` (not auto-loaded); `CLAUDE.md` gets a one-line pointer |
+| `off` | Developer Notes only, no index |
+
+It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push.
+
 **Telemetry environment variables:**
 
 | Variable | Default | Purpose |

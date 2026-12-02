@@ -34,15 +34,19 @@ const defaultAPIGwURL = "https://api-apigw.corezoid.com"
 // disk. Both IDs are (re)written by handleLogin whenever the user (re)selects
 // a stage, and cleared on workspace change.
 type Folder struct {
-	RootPath     string    `json:"root_path"`
-	AccountURL   string    `json:"account_url"`
-	CorezoidURL  string    `json:"corezoid_url"`
-	APIGwURL     string    `json:"apigw_url,omitempty"`
-	WorkspaceID  string    `json:"workspace_id"`
-	ProjectID    int       `json:"project_id,omitempty"`
-	StageID      int       `json:"stage_id,omitempty"`
-	GitURL       string    `json:"git_url,omitempty"`
-	GitStagePath string    `json:"git_stage_path,omitempty"`
+	RootPath     string `json:"root_path"`
+	AccountURL   string `json:"account_url"`
+	CorezoidURL  string `json:"corezoid_url"`
+	APIGwURL     string `json:"apigw_url,omitempty"`
+	WorkspaceID  string `json:"workspace_id"`
+	ProjectID    int    `json:"project_id,omitempty"`
+	StageID      int    `json:"stage_id,omitempty"`
+	GitURL       string `json:"git_url,omitempty"`
+	GitStagePath string `json:"git_stage_path,omitempty"`
+	// ProcessIndex selects how pull-folder / push-process write the process
+	// index into the project's CLAUDE.md: "inline" (default), "file" or "off".
+	// Empty means inline. See processIndexMode.
+	ProcessIndex string    `json:"process_index,omitempty"`
 	AccessToken  string    `json:"access_token"`
 	ExpiresAt    time.Time `json:"expires_at,omitempty"`
 	APILogin     string    `json:"api_login"`

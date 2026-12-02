@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Feat(mcp): the per-stage process index that `pull-folder` / `push-process` write into the workspace-root `CLAUDE.md` can be changed per folder with a `process_index` line on the folder's entry in `~/.corezoid/config.json`. `CLAUDE.md` is auto-loaded into every session, and on a 1,700-process stage the index is ~219 KB (~55k tokens) that only repeats the `<id>_<title>.conv.json` file names. `inline` (default, unchanged); `file` writes it to `.corezoid/process-index.md` (not auto-loaded; `CLAUDE.md` keeps a one-line pointer); `off` drops it. Developer Notes from `_ext/docs` are kept. Applies to local-only mode and to the mirror bot's `CLAUDE.md` copied by `copyStageCLAUDEMD`; takes effect on the next pull or push (with a git mirror the index file is rebuilt from the local `.conv.json` files after each pull and push). The `corezoid` skill tells the assistant how to set it when asked.
+
 ## [3.14.0]
 
 - Security: Go raised from 1.26.10 to 1.27.4 (`go.mod`, `docs/Troubleshooting.md`) for GO-2026-6859 in `net/http`, which `govulncheck` reports on the 3.13.0 binaries — and hosted mode serves HTTP to the internet (#281). Release binaries are built with it; the `go run` fallback in `run.sh` now needs Go 1.27.4 or a toolchain download.

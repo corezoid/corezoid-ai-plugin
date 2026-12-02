@@ -151,10 +151,69 @@ var docFileOrder = []struct{ file, title string }{
 	{"issues.md", "Issues"},
 }
 
+// Process-index modes, stored per folder as process_index in
+// ~/.corezoid/config.json. The index repeats what the <id>_<title>.conv.json
+// file names already say and goes stale after local edits, but CLAUDE.md is
+// auto-loaded into every session: on a 1,700-process stage that is ~55k tokens
+// before the first prompt. "file" keeps it available without loading it, "off"
+// drops it; the default stays "inline".
+const (
+	processIndexInline = "inline" // default: index inside CLAUDE.md
+	processIndexFile   = "file"   // index in processIndexRelPath, not auto-loaded
+	processIndexOff    = "off"    // no index; Developer Notes only
+
+	// processIndexRelPath is the index file's path relative to the project root.
+	processIndexRelPath = ".corezoid/process-index.md"
+)
+
+// parseProcessIndexMode normalises a configured value. ok is false for an
+// empty or unrecognised one.
+func parseProcessIndexMode(v string) (mode string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case processIndexInline, "on", "true", "1":
+		return processIndexInline, true
+	case processIndexFile:
+		return processIndexFile, true
+	case processIndexOff, "false", "0", "no":
+		return processIndexOff, true
+	}
+	return "", false
+}
+
+// processIndexMode reports how the per-stage process index is emitted: the
+// process_index field of the current folder in ~/.corezoid/config.json, or
+// "inline" when it is absent or not one of inline, file, off.
+func processIndexMode() string {
+	if c, err := LoadConfig(); err == nil {
+		if i := matchFolder(c.Folders, resolveWorkDir()); i >= 0 {
+			if m, ok := parseProcessIndexMode(c.Folders[i].ProcessIndex); ok {
+				return m
+			}
+		}
+	}
+	return processIndexInline
+}
+
+// buildProcessIndex renders the process list as a markdown section.
+func buildProcessIndex(stageID int, stageName string, processes []processEntry) string {
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("## Stage %d_%s process index\n\n", stageID, stageName))
+	for _, p := range processes {
+		title := p.Title
+		if title == "" {
+			title = fmt.Sprintf("Process %d", p.ObjID)
+		}
+		sb.WriteString(fmt.Sprintf("- %s  `%s`  (id %d)\n", title, p.Path, p.ObjID))
+	}
+	return sb.String()
+}
+
 // buildMirrorBlock generates the corezoid-mirror CLAUDE.md block.
 // It assembles Developer Notes from _ext/docs/*.md (matching mirror-bot format),
-// followed by the process index. Both sections live inside the mirror markers so
-// the real mirror bot will overwrite cleanly when Gitea becomes available.
+// followed by the process index when processIndexMode() asks for it inline (a
+// one-line pointer in "file" mode, nothing in "off" mode). Everything lives
+// inside the mirror markers so the real mirror bot will overwrite cleanly when
+// Gitea becomes available.
 func buildMirrorBlock(stageID int, stageName, extDocsDir string, processes []processEntry) string {
 	var sb strings.Builder
 	sb.WriteString(mirrorBeginMarker + "\n")
@@ -175,16 +234,102 @@ func buildMirrorBlock(stageID int, stageName, extDocsDir string, processes []pro
 	}
 
 	// --- Process index ---
-	sb.WriteString(fmt.Sprintf("## Stage %d_%s process index\n\n", stageID, stageName))
-	for _, p := range processes {
-		title := p.Title
-		if title == "" {
-			title = fmt.Sprintf("Process %d", p.ObjID)
-		}
-		sb.WriteString(fmt.Sprintf("- %s  `%s`  (id %d)\n", title, p.Path, p.ObjID))
+	switch processIndexMode() {
+	case processIndexInline:
+		sb.WriteString(buildProcessIndex(stageID, stageName, processes))
+	case processIndexFile:
+		sb.WriteString(processIndexPointer(len(processes)))
 	}
 	sb.WriteString(mirrorEndMarker + "\n")
 	return sb.String()
+}
+
+// processIndexPointer is the CLAUDE.md line that replaces the index in "file"
+// mode. n < 0 omits the process count (the mirror bot's file does not carry one).
+func processIndexPointer(n int) string {
+	count := ""
+	if n >= 0 {
+		count = fmt.Sprintf(" (%d processes)", n)
+	}
+	return fmt.Sprintf("Process index%s: `%s`. Read it only when needed; "+
+		"`find . -name '<id>_*'` is usually enough.\n", count, processIndexRelPath)
+}
+
+// addProcessIndexPointer puts the pointer line at the end of a mirror block.
+func addProcessIndexPointer(block string) string {
+	end := strings.LastIndex(block, mirrorEndMarker)
+	if end == -1 {
+		return block
+	}
+	return block[:end] + processIndexPointer(-1) + block[end:]
+}
+
+// refreshProcessIndexFile rewrites (file mode) or removes (other modes)
+// <root>/.corezoid/process-index.md from the .conv.json files under root. It is
+// the mirror-mode counterpart of the write in generateLocalCLAUDEMD: there the
+// bot owns CLAUDE.md, but the index file still has to follow each pull and push.
+func refreshProcessIndexFile(root string) {
+	authStateMu.RLock()
+	sid := stageID
+	authStateMu.RUnlock()
+	var processes []processEntry
+	if processIndexMode() == processIndexFile {
+		processes = scanProcessFiles(root)
+	}
+	writeProcessIndexFile(root, sid, detectStageName(root, sid), processes)
+}
+
+// stripProcessIndex removes the "## Stage … process index" section from a
+// mirror block. The mirror bot's CLAUDE.md always carries the index, so
+// copyStageCLAUDEMD drops it when the folder's process_index is off or file. Notes
+// before the section and anything after the end marker are untouched.
+func stripProcessIndex(block string) string {
+	start := -1
+	if strings.HasPrefix(block, "## Stage ") {
+		start = 0
+	}
+	for off := 0; start == -1 && off < len(block); {
+		i := strings.Index(block[off:], "\n## Stage ")
+		if i == -1 {
+			break
+		}
+		line := block[off+i+1:]
+		if nl := strings.IndexByte(line, '\n'); nl != -1 {
+			line = line[:nl]
+		}
+		if strings.HasSuffix(strings.TrimSpace(line), " process index") {
+			start = off + i + 1
+			break
+		}
+		off += i + 1
+	}
+	if start == -1 {
+		return block
+	}
+	end := strings.Index(block[start:], mirrorEndMarker)
+	if end == -1 {
+		return block
+	}
+	return block[:start] + block[start+end:]
+}
+
+// writeProcessIndexFile writes the index to <root>/.corezoid/process-index.md
+// for "file" mode, and removes a leftover one in the other modes.
+func writeProcessIndexFile(root string, stageID int, stageName string, processes []processEntry) {
+	path := filepath.Join(root, filepath.FromSlash(processIndexRelPath))
+	if processIndexMode() != processIndexFile {
+		os.Remove(path) //nolint:errcheck // absent is fine
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		logger.Warn("git-pull-context: could not create %s: %v", filepath.Dir(path), err)
+		return
+	}
+	body := "# Process index (generated, may be stale after local edits)\n\n" +
+		buildProcessIndex(stageID, stageName, processes)
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		logger.Warn("git-pull-context: could not write %s: %v", path, err)
+	}
 }
 
 // extractMirrorBlock returns the BEGIN…END corezoid-mirror region of s,
@@ -269,6 +414,8 @@ func generateLocalCLAUDEMD(ctx context.Context, stagePath string) error {
 	if err := os.WriteFile(stageClaudeFile, []byte(newBlock), 0644); err != nil {
 		return fmt.Errorf("cannot write stage CLAUDE.md: %w", err)
 	}
+
+	writeProcessIndexFile(filepath.Dir(rootClaude), sid, stageName, processes)
 
 	// Copy to project root so Claude Code picks it up as context.
 	if err := os.WriteFile(rootClaude, []byte(merged), 0644); err != nil {
