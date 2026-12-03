@@ -296,8 +296,8 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 	if _, err := os.Stat(idxPath); !os.IsNotExist(err) {
 		t.Errorf("index file should be removed in off mode, stat err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Dir(idxPath)); !os.IsNotExist(err) {
-		t.Errorf(".corezoid/ with only our files should be removed in off mode, stat err = %v", err)
+	if _, err := os.Stat(filepath.Dir(idxPath)); err != nil {
+		t.Errorf(".corezoid/ is the provisioned-workspace marker and must stay: %v", err)
 	}
 }
 
@@ -320,5 +320,73 @@ func TestLeavingFileModeKeepsUserContent(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "process-index.md")); !os.IsNotExist(err) {
 		t.Errorf("index file should be gone, stat err = %v", err)
+	}
+}
+
+// In inline / off mode with no index file ever written, .corezoid/ (the
+// provisioned-workspace marker, possibly empty) is left exactly as it was.
+func TestNonFileModesLeaveMarkerDirAlone(t *testing.T) {
+	for _, mode := range []string{processIndexInline, processIndexOff} {
+		root := t.TempDir()
+		marker := filepath.Join(root, workspaceProvisionedMarker)
+		if err := os.Mkdir(marker, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeProcessIndexFile(mode, root, 1, "dev", nil)
+		if _, err := os.Stat(marker); err != nil {
+			t.Errorf("mode %s removed the marker directory: %v", mode, err)
+		}
+	}
+}
+
+// push-process in mirror mode re-applies a changed setting to CLAUDE.md
+// without waiting for the next pull-folder.
+func TestMirrorModePushReappliesSetting(t *testing.T) {
+	setFolderProcessIndex(t, "")
+	workDir, _ := os.Getwd()
+	ctx := context.Background()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.invalid/m.git"}} {
+		if _, err := runGit(ctx, gitContextDir(), args...); err != nil {
+			t.Skipf("git unavailable: %v", err)
+		}
+	}
+	const stagePath = "1_dev"
+	stageDir := filepath.Join(gitContextDir(), stagePath)
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := testMirrorBlock("## Developer Notes\n\nnotes\n\n## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)")
+	if err := os.WriteFile(filepath.Join(stageDir, "CLAUDE.md"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	authStateMu.Lock()
+	prev := gitStagePath
+	gitStagePath = stagePath
+	authStateMu.Unlock()
+	t.Cleanup(func() { authStateMu.Lock(); gitStagePath = prev; authStateMu.Unlock() })
+
+	regenerateLocalCLAUDEMDIfNeeded(ctx)
+	root := filepath.Join(workDir, "CLAUDE.md")
+	data, _ := os.ReadFile(root)
+	if !strings.Contains(string(data), "(id 9)") {
+		t.Fatalf("inline: bot index should be in CLAUDE.md:\n%s", data)
+	}
+
+	if err := UpdateCurrent(func(f *Folder) { f.ProcessIndex = "off" }); err != nil {
+		t.Fatal(err)
+	}
+	regenerateLocalCLAUDEMDIfNeeded(ctx) // a push, not a pull
+	data, _ = os.ReadFile(root)
+	if strings.Contains(string(data), "(id 9)") || !strings.Contains(string(data), "notes") {
+		t.Errorf("off: push should have dropped the index and kept the notes:\n%s", data)
+	}
+
+	if err := UpdateCurrent(func(f *Folder) { f.ProcessIndex = "inline" }); err != nil {
+		t.Fatal(err)
+	}
+	regenerateLocalCLAUDEMDIfNeeded(ctx)
+	data, _ = os.ReadFile(root)
+	if !strings.Contains(string(data), "(id 9)") {
+		t.Errorf("back to inline: push should restore the index:\n%s", data)
 	}
 }

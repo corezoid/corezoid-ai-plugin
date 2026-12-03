@@ -178,9 +178,15 @@ func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) {
 		return // no .git-context at all — git was completely skipped
 	}
 	if !isLocalOnlyContext(ctx, contextDir) {
-		// Online mode: the mirror bot owns CLAUDE.md, but the process-index file
-		// must follow this pull or push.
-		refreshProcessIndexFile(processIndexMode(), filepath.Clean(filepath.Join(contextDir, "..")))
+		// Online mode: the mirror bot owns CLAUDE.md. Re-apply the folder's
+		// setting to the root copy of it, which also refreshes the index file,
+		// so a push after a change of process_index does not leave the old
+		// index in CLAUDE.md until the next pull-folder.
+		if sp := gitStagePathSnapshot(); sp != "" {
+			copyStageCLAUDEMD(contextDir, sp)
+		} else {
+			refreshProcessIndexFile(processIndexMode(), filepath.Clean(filepath.Join(contextDir, "..")))
+		}
 		return
 	}
 	sp := gitStagePathSnapshot()
