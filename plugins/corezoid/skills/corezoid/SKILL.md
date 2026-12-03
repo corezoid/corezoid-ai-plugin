@@ -115,7 +115,7 @@ pull-process(process_id=12345678)
 
 ### Process index in CLAUDE.md
 
-`pull-folder` and `push-process` list every process of the stage in the project's `CLAUDE.md`, which loads into every session (about 55k tokens on 1,700 processes). Only when the user asks to stop or shrink it: in `~/.corezoid/config.json`, find the `folders` entry whose `root_path` is the project folder and add one line, `"process_index": "file"` (index goes to `.corezoid/process-index.md`, not auto-loaded) or `"off"` (no index). Change that line only — the file holds credentials — and tell the user it takes effect on the next `pull-folder` or `push-process`. Absent or `"inline"` keeps the default.
+`pull-folder` and `push-process` list every process of the stage in the project's `CLAUDE.md`, which loads into every session (about 55k tokens on 1,700 processes). Only when the user asks to stop or shrink it, call `cz-git-context` with action `set-process-index` and `mode` `file` (index goes to `.corezoid/process-index.md`, git-ignored, not auto-loaded) or `off` (no index); `inline` is the default. The setting is saved per folder and applied at once. Never open or edit `~/.corezoid/config.json` for this: it holds credentials.
 
 ## Specialized Skills
 

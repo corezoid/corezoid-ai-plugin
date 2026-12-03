@@ -390,3 +390,29 @@ func TestMirrorModePushReappliesSetting(t *testing.T) {
 		t.Errorf("back to inline: push should restore the index:\n%s", data)
 	}
 }
+
+func TestHandleSetProcessIndex(t *testing.T) {
+	setFolderProcessIndex(t, "")
+	ctx := context.Background()
+
+	if msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{}); isErr || !strings.Contains(msg, "inline") {
+		t.Errorf("read default: %q isErr=%v", msg, isErr)
+	}
+	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "nope"}); !isErr {
+		t.Error("an unknown mode must be an error")
+	}
+	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"}); isErr {
+		t.Fatal("set off failed")
+	}
+	if got := processIndexMode(); got != processIndexOff {
+		t.Errorf("after set: got %q, want off", got)
+	}
+	c, err := LoadConfig()
+	if err != nil || len(c.Folders) != 1 || c.Folders[0].ProcessIndex != "off" {
+		t.Errorf("config not persisted: %+v err=%v", c, err)
+	}
+	// Setting must not drop or expose the other fields of the entry.
+	if msg, _ := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "file"}); strings.Contains(msg, "access_token") {
+		t.Errorf("reply must not mention credentials: %q", msg)
+	}
+}

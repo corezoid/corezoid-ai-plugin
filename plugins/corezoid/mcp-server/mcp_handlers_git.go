@@ -345,3 +345,27 @@ func handleUpdateContextFile(ctx context.Context, args map[string]interface{}) (
 
 	return fmt.Sprintf("Written to %s (mode=%s)", relPath, mode), false
 }
+
+// handleSetProcessIndex is the MCP tool handler for "set-process-index". It
+// saves how the process index is written into CLAUDE.md as process_index on the
+// current folder, through UpdateCurrent (config lock, atomic write, no other
+// field read or returned), and re-applies it right away.
+func handleSetProcessIndex(ctx context.Context, args map[string]interface{}) (string, bool) {
+	raw := optStrArg(args, "mode")
+	if raw == "" {
+		return fmt.Sprintf("Current process-index mode: %s (set mode to inline, file or off).", processIndexMode()), false
+	}
+	mode, ok := parseProcessIndexMode(raw)
+	if !ok {
+		return fmt.Sprintf("Error: mode %q is not one of inline, file, off.", raw), true
+	}
+	if err := UpdateCurrent(func(f *Folder) { f.ProcessIndex = mode }); err != nil {
+		return fmt.Sprintf("Error: cannot save to ~/.corezoid/config.json: %v", err), true
+	}
+	regenerateLocalCLAUDEMDIfNeeded(ctx)
+	msg := fmt.Sprintf("Process index mode for this folder: %s.", mode)
+	if _, err := os.Stat(filepath.Join(gitContextDir(), ".git")); err != nil {
+		msg += " It takes effect on the next pull-folder (no local git context here to apply it now)."
+	}
+	return msg, false
+}

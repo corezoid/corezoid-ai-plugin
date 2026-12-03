@@ -152,6 +152,7 @@ var toolRouters = []toolRouter{
 			{"read-context-file", "read a file from .git-context/"},
 			{"update-context-file", "write or append a file inside _ext/"},
 			{"git-push-context", "commit and push local _ext/ changes; args: {commit_message}"},
+			{"set-process-index", "how CLAUDE.md lists processes, saved per folder; args: {mode: inline|file|off}"},
 		},
 	},
 }

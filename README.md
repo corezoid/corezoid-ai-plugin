@@ -416,6 +416,7 @@ The workspace git mirror in `.git-context/`.
 | `read-context-file` | Read a file from `.git-context/` |
 | `update-context-file` | Write or append to a file inside `_ext/` |
 | `git-push-context` | Commit and push `_ext/` changes to the git mirror |
+| `set-process-index` | Choose per folder how `CLAUDE.md` lists processes: `inline`, `file` or `off` |
 
 ## Feedback
 
@@ -427,19 +428,15 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 - All fields are scanned for tokens, API keys, JWTs, and long hex secrets before transmission — any matches are replaced with `[REDACTED]`.
 - To disable feedback entirely (e.g. in corporate environments), set `COREZOID_FEEDBACK_DISABLED=1`.
 
-**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). To change it for one folder, add `process_index` to that folder's entry in `~/.corezoid/config.json` (or ask the assistant to), and it applies from the next pull or push:
+**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). Choose per folder with the `set-process-index` action of `cz-git-context` (ask the assistant: "set the process index to file"). It saves `process_index` on the current folder's entry in `~/.corezoid/config.json` under the config lock, and applies it at once:
 
-```json
-{ "root_path": "/path/to/project", "process_index": "file" }
-```
-
-| `process_index` | Effect |
+| Mode | Effect |
 |---|---|
-| absent / `inline` | Index inside `CLAUDE.md` (default) |
+| `inline` | Index inside `CLAUDE.md` (default) |
 | `file` | Index in `.corezoid/process-index.md` (not auto-loaded, and git-ignored by a `.gitignore` inside `.corezoid/`); `CLAUDE.md` gets a one-line pointer |
 | `off` | Developer Notes only, no index |
 
-It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push.
+It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push. Call the action without `mode` to see the current one. A folder without the field uses `inline`.
 
 **Telemetry environment variables:**
 
@@ -478,7 +475,7 @@ Claude Code / Codex
         │                 create-api-key, modify-api-key, delete-api-key, list-api-keys,
         │                 find-principal, invite-user
         ├── Git context   git-pull-context, git-push-context,
-        │                 read-context-file, update-context-file
+        │                 read-context-file, update-context-file, set-process-index
         └── Feedback      send-feedback
 ```
 

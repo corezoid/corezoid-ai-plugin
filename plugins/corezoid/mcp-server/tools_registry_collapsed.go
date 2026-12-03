@@ -1319,6 +1319,21 @@ var collapsedToolRegistry = []mcpTool{
 		},
 	},
 	{
+		Name:        "set-process-index",
+		Description: "Choose how pull-folder / push-process list the stage's processes in the project's auto-loaded CLAUDE.md, saved for the current folder in ~/.corezoid/config.json. inline (default): full index in CLAUDE.md. file: index in .corezoid/process-index.md (git-ignored), CLAUDE.md keeps a one-line pointer. off: no index, Developer Notes only. Without mode, reports the current one.",
+		Annotations: toolHints(hintMutates, hintSafe, hintIdempotent, hintLocal),
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"mode": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"inline", "file", "off"},
+					"description": "inline | file | off. Omit to read the current mode.",
+				},
+			},
+		},
+	},
+	{
 		Name:        "git-push-context",
 		Description: "Commit and push local _ext/ changes to the Corezoid git mirror. Requires api_login and api_secret in the current Folder in ~/.corezoid/config.json. Returns a warning (not an error) if nothing changed.",
 		Annotations: toolHints(hintMutates, hintSafe, hintNonIdempotent, hintOpenWorld),
