@@ -436,7 +436,7 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 | `process_index` | Effect |
 |---|---|
 | absent / `inline` | Index inside `CLAUDE.md` (default) |
-| `file` | Index in `.corezoid/process-index.md` (not auto-loaded); `CLAUDE.md` gets a one-line pointer |
+| `file` | Index in `.corezoid/process-index.md` (not auto-loaded, and git-ignored by a `.gitignore` inside `.corezoid/`); `CLAUDE.md` gets a one-line pointer |
 | `off` | Developer Notes only, no index |
 
 It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push.

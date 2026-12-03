@@ -143,7 +143,7 @@ func TestProcessIndexModes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run("mode="+tt.cfg, func(t *testing.T) {
 			setFolderProcessIndex(t, tt.cfg)
-			got := buildMirrorBlock(83, "dev", t.TempDir(), procs)
+			got := buildMirrorBlock(processIndexMode(), 83, "dev", t.TempDir(), procs)
 			if has := strings.Contains(got, "process index\n"); has != tt.wantIndex {
 				t.Errorf("index present = %v, want %v:\n%s", has, tt.wantIndex, got)
 			}
@@ -262,6 +262,10 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("index file not written: %v", err)
 	}
+	ignorePath := filepath.Join(filepath.Dir(idxPath), ".gitignore")
+	if ig, err := os.ReadFile(ignorePath); err != nil || !strings.Contains(string(ig), "*") {
+		t.Errorf("index folder must ignore itself so the file is not committed: %v %q", err, ig)
+	}
 	if got := string(idx); !strings.Contains(got, "Support") || !strings.Contains(got, "f/7_Support.conv.json") {
 		t.Errorf("index file lacks the local process:\n%s", got)
 	}
@@ -291,5 +295,30 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 	copyStageCLAUDEMD(gitContextDir(), stagePath)
 	if _, err := os.Stat(idxPath); !os.IsNotExist(err) {
 		t.Errorf("index file should be removed in off mode, stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(idxPath)); !os.IsNotExist(err) {
+		t.Errorf(".corezoid/ with only our files should be removed in off mode, stat err = %v", err)
+	}
+}
+
+// A .gitignore the user changed, or other files in .corezoid/, survive leaving "file" mode.
+func TestLeavingFileModeKeepsUserContent(t *testing.T) {
+	root := t.TempDir()
+	writeProcessIndexFile(processIndexFile, root, 1, "dev", nil)
+	dir := filepath.Join(root, ".corezoid")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeProcessIndexFile(processIndexOff, root, 1, "dev", nil)
+	for _, name := range []string{".gitignore", "other.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s should survive: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "process-index.md")); !os.IsNotExist(err) {
+		t.Errorf("index file should be gone, stat err = %v", err)
 	}
 }

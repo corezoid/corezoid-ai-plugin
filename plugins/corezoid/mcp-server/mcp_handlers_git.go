@@ -71,11 +71,12 @@ func copyStageCLAUDEMD(contextDir, stagePath string) {
 		existing = string(existingData)
 	}
 	block := string(data)
-	if processIndexMode() != processIndexInline {
+	mode := processIndexMode()
+	if mode != processIndexInline {
 		// The mirror bot always appends the full process index; drop it unless
 		// the index is wanted inline (the default). See processIndexMode.
 		block = stripProcessIndex(block)
-		if processIndexMode() == processIndexFile {
+		if mode == processIndexFile {
 			block = addProcessIndexPointer(block)
 		}
 	}
@@ -85,7 +86,7 @@ func copyStageCLAUDEMD(contextDir, stagePath string) {
 		logger.Warn("git-pull-context: could not write CLAUDE.md to project root: %v", err)
 		return
 	}
-	refreshProcessIndexFile(filepath.Dir(dst))
+	refreshProcessIndexFile(mode, filepath.Dir(dst))
 	logger.Info("git-pull-context: CLAUDE.md copied to project root (%d bytes)", len(merged))
 }
 
@@ -179,7 +180,7 @@ func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) {
 	if !isLocalOnlyContext(ctx, contextDir) {
 		// Online mode: the mirror bot owns CLAUDE.md, but the process-index file
 		// must follow this pull or push.
-		refreshProcessIndexFile(filepath.Clean(filepath.Join(contextDir, "..")))
+		refreshProcessIndexFile(processIndexMode(), filepath.Clean(filepath.Join(contextDir, "..")))
 		return
 	}
 	sp := gitStagePathSnapshot()
