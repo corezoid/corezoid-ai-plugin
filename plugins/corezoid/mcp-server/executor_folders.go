@@ -128,8 +128,18 @@ func (v *Executor) ListFolder(folderID int) ([]FolderChild, error) {
 		if s, ok := m["title"].(string); ok {
 			child.Title = s
 		}
-		if f, ok := m["obj_type"].(float64); ok {
-			child.ObjType = int(f)
+		switch ot := m["obj_type"].(type) {
+		case float64:
+			child.ObjType = int(ot)
+		case string:
+			// The list response of current Corezoid versions carries the kind as a
+			// string obj_type ("folder" | "conv" | "dashboard" | …) and no "obj" key.
+			// Without this, Obj stays empty: list-folders shows a blank Kind and
+			// callers that switch on Obj (pull-folder baseline, the deploy draft
+			// check) skip every child.
+			if child.Obj == "" {
+				child.Obj = ot
+			}
 		}
 		if s, ok := m["conv_type"].(string); ok {
 			child.ConvType = s
