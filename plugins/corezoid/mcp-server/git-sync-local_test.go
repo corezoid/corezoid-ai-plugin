@@ -408,66 +408,6 @@ func TestMirrorModePushReappliesSetting(t *testing.T) {
 	}
 }
 
-func TestHandleSetProcessIndex(t *testing.T) {
-	setFolderProcessIndex(t, "")
-	ctx := context.Background()
-
-	if msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{}); isErr || !strings.Contains(msg, "inline") {
-		t.Errorf("read default: %q isErr=%v", msg, isErr)
-	}
-	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "nope"}); !isErr {
-		t.Error("an unknown mode must be an error")
-	}
-	// Aliases are not modes.
-	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "true"}); !isErr {
-		t.Error("\"true\" must not be accepted")
-	}
-	msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"})
-	if isErr {
-		t.Fatalf("set off: %s", msg)
-	}
-	// No .git-context here: saved, but the reply must not claim CLAUDE.md was updated.
-	if strings.Contains(msg, "CLAUDE.md updated") || !strings.Contains(msg, "next pull-folder") {
-		t.Errorf("reply claims more than happened: %q", msg)
-	}
-	if got := processIndexMode(); got != processIndexOff {
-		t.Errorf("after set: got %q, want off", got)
-	}
-	c, err := LoadConfig()
-	if err != nil || len(c.Folders) != 1 || c.Folders[0].ProcessIndex != "off" {
-		t.Errorf("config not persisted: %+v err=%v", c, err)
-	}
-}
-
-// A folder with no config entry is refused instead of getting a bare one.
-func TestHandleSetProcessIndexNeedsLogin(t *testing.T) {
-	tmpHome(t)
-	t.Chdir(os.Getenv("COREZOID_WORK_DIR"))
-	msg, isErr := handleSetProcessIndex(context.Background(), map[string]interface{}{"mode": "file"})
-	if !isErr || !strings.Contains(msg, "login") {
-		t.Errorf("want a login error, got %q isErr=%v", msg, isErr)
-	}
-	if c, _ := LoadConfig(); len(c.Folders) != 0 {
-		t.Errorf("a bare entry was created: %+v", c.Folders)
-	}
-}
-
-// With a real stage, the reply says CLAUDE.md was updated.
-func TestHandleSetProcessIndexReportsApplied(t *testing.T) {
-	setFolderProcessIndex(t, "")
-	workDir, _ := os.Getwd()
-	ctx := context.Background()
-	setupMirrorLikeContext(t, "1_dev", testMirrorBlock("## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)"))
-
-	msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"})
-	if isErr || !strings.Contains(msg, "CLAUDE.md updated") {
-		t.Errorf("got %q isErr=%v", msg, isErr)
-	}
-	if data, _ := os.ReadFile(filepath.Join(workDir, "CLAUDE.md")); strings.Contains(string(data), "(id 9)") {
-		t.Errorf("index should be gone from CLAUDE.md:\n%s", data)
-	}
-}
-
 // copyStageCLAUDEMD runs before pull-folder downloads anything, so in file mode
 // it must not rescan every process when the index file already exists: the
 // post-pull refresh rebuilds it. It does write it when it is missing.

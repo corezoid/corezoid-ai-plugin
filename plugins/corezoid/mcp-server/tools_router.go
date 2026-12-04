@@ -145,14 +145,15 @@ var toolRouters = []toolRouter{
 	},
 	{
 		Name: "cz-git-context",
-		Description: "The workspace's git mirror in .git-context/: pull it, read any file from it, write into its _ext/ area, push the result. " +
+		Description: "The workspace's git mirror in .git-context/: pull it, read any file from it, write into its _ext/ area, push the result; plus this folder's local plugin settings. " +
 			"Only _ext/ is writable — everything else is generated from Corezoid. Pick an action, pass its arguments in args.",
 		Actions: []routerAction{
 			{"git-pull-context", "clone or pull the mirror into .git-context/"},
 			{"read-context-file", "read a file from .git-context/"},
 			{"update-context-file", "write or append a file inside _ext/"},
 			{"git-push-context", "commit and push local _ext/ changes; args: {commit_message}"},
-			{"set-process-index", "how CLAUDE.md lists processes, saved per folder; args: {mode: inline|file|off}"},
+			{"get-local-settings", "this folder's plugin settings (process_index, ws_url) with defaults; never credentials"},
+			{"set-local-setting", "change one folder setting; args: {key: process_index, value: inline|file|off}"},
 		},
 	},
 }

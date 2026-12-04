@@ -112,7 +112,8 @@ var toolHandlers = map[string]toolHandler{
 	"git-push-context":    handleGitPushContext,
 	"read-context-file":   handleReadContextFile,
 	"update-context-file": handleUpdateContextFile,
-	"set-process-index":   handleSetProcessIndex,
+	"get-local-settings":  handleGetLocalSettings,
+	"set-local-setting":   handleSetLocalSetting,
 }
 
 // noAuthTools don't need any credentials. lint runs entirely on local files;
@@ -132,7 +133,8 @@ var noAuthTools = map[string]struct{}{
 	"git-push-context":    {},
 	"read-context-file":   {},
 	"update-context-file": {},
-	"set-process-index":   {},
+	"get-local-settings":  {},
+	"set-local-setting":   {},
 }
 
 // tokenOnlyTools need an OAuth token but not a fully configured workspace or

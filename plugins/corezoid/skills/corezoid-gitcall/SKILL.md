@@ -212,10 +212,12 @@ into the task payload asynchronously.
 The build endpoint defaults to `wss://ws.<domain>/api/1/sock_json`, or to the
 API host itself when that `ws.` host does not resolve (common on self-hosted
 installs). If a push fails with `build websocket dial …`, the error names the
-address it tried. Ask the user for the installation's socket address and set
-`"ws_url"` in the workspace's entry of `~/.corezoid/config.json`: it is read on
-every push, so there's no need to restart the server. The `COREZOID_WS_URL`
-environment variable overrides both. Do not retry the push unchanged or guess
+address it tried. Ask the user for the installation's socket address and to set
+it themselves as `"ws_url"` in the workspace's entry of `~/.corezoid/config.json`:
+it is read on every push, so there's no need to restart the server. Do not edit
+that file yourself — it holds credentials, and the socket is sent the access
+token. `get-local-settings` (`cz-git-context`) shows the current value. The
+`COREZOID_WS_URL` environment variable overrides both. Do not retry the push unchanged or guess
 hostnames.
 
 ### What push-process does under the hood
