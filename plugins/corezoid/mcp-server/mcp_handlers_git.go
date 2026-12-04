@@ -55,6 +55,9 @@ func resolveAndSaveStagePath() string {
 // process-index file is rebuilt now (after a pull or on a push) or left alone
 // (the call before pull-folder downloads).
 func copyStageCLAUDEMD(contextDir, stagePath string, rebuildIndexFile bool) bool {
+	claudeMDMu.Lock()
+	defer claudeMDMu.Unlock()
+
 	src := filepath.Join(contextDir, filepath.FromSlash(stagePath), "CLAUDE.md")
 	data, err := os.ReadFile(src)
 	if err != nil {
@@ -89,7 +92,7 @@ func copyStageCLAUDEMD(contextDir, stagePath string, rebuildIndexFile bool) bool
 	}
 	merged := injectMirrorBlock(existing, block)
 
-	if err := os.WriteFile(dst, []byte(merged), 0644); err != nil {
+	if err := writeRootCLAUDEMD(dst, []byte(merged)); err != nil {
 		logger.Warn("git-pull-context: could not write CLAUDE.md to project root: %v", err)
 		return false
 	}
@@ -200,7 +203,9 @@ func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) bool {
 		if sp := gitStagePathSnapshot(); sp != "" {
 			return copyStageCLAUDEMD(contextDir, sp, true)
 		}
+		claudeMDMu.Lock()
 		refreshProcessIndexFile(processIndexMode(), filepath.Clean(filepath.Join(contextDir, "..")))
+		claudeMDMu.Unlock()
 		return false
 	}
 	sp := gitStagePathSnapshot()

@@ -296,8 +296,9 @@ type gitCallWSTarget struct {
 // only "no such host" and guessed at addresses or restarted the server.
 func (t gitCallWSTarget) dialHint() string {
 	return fmt.Sprintf("\nWebSocket address %s was %s. If this installation serves the build socket elsewhere, "+
-		"set \"ws_url\" in this workspace's entry of ~/.corezoid/config.json (read on every push, no restart needed) "+
-		"or the %s environment variable to its wss://<host>/api/1/sock_json address.",
+		"ask the user for its wss://<host>/api/1/sock_json address and to set it themselves as \"ws_url\" in this "+
+		"workspace's entry of ~/.corezoid/config.json (read on every push, no restart needed) or as the %s "+
+		"environment variable. Do not edit that file yourself: it holds credentials, and this socket is sent the access token.",
 		t.url, t.source, envWSURL)
 }
 

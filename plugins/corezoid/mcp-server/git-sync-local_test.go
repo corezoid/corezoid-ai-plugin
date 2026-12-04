@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -465,5 +466,91 @@ func TestMirrorModeRegenerateRebuildsExistingIndexFile(t *testing.T) {
 	regenerateLocalCLAUDEMDIfNeeded(ctx) // push or post-pull
 	if data, _ := os.ReadFile(idxPath); !strings.Contains(string(data), "Billing") {
 		t.Errorf("index file is stale after a push:\n%s", data)
+	}
+}
+
+// Parallel pushes each re-copy the mirror CLAUDE.md into the root. Every merge
+// must see a complete file: one that read it half written would drop the
+// developer's notes outside the markers. Readers never see a truncated file.
+func TestCopyStageCLAUDEMDConcurrentKeepsNotes(t *testing.T) {
+	setFolderProcessIndex(t, "")
+	workDir, _ := os.Getwd()
+	const stagePath = "1_dev"
+	setupMirrorLikeContext(t, stagePath, testMirrorBlock("## Developer Notes\n\nnotes\n\n## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)"))
+	root := filepath.Join(workDir, "CLAUDE.md")
+	const mine = "# My notes\n\nkeep me\n"
+	if err := os.WriteFile(root, []byte(mine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	copyStageCLAUDEMD(gitContextDir(), stagePath, true)
+
+	done := make(chan struct{})
+	readerErr := make(chan string, 1)
+	go func() {
+		for {
+			select {
+			case <-done:
+				close(readerErr)
+				return
+			default:
+			}
+			if data, err := os.ReadFile(root); err == nil && !strings.Contains(string(data), "keep me") {
+				readerErr <- string(data)
+				close(readerErr)
+				<-done
+				return
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 25; j++ {
+				copyStageCLAUDEMD(gitContextDir(), stagePath, true)
+			}
+		}()
+	}
+	wg.Wait()
+	close(done)
+	if partial, bad := <-readerErr; bad {
+		t.Errorf("a reader saw CLAUDE.md without the developer's notes:\n%q", partial)
+	}
+
+	data, err := os.ReadFile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Count(got, "keep me") != 1 || strings.Count(got, mirrorBeginMarker) != 1 {
+		t.Errorf("want the notes and one mirror block exactly once:\n%s", got)
+	}
+}
+
+// A symlinked CLAUDE.md (e.g. to AGENTS.md) stays a link and its target gets
+// the block: the atomic rename must not replace the link with a plain file.
+func TestRootCLAUDEMDSymlinkKept(t *testing.T) {
+	setFolderProcessIndex(t, "")
+	workDir, _ := os.Getwd()
+	const stagePath = "1_dev"
+	setupMirrorLikeContext(t, stagePath, testMirrorBlock("## Developer Notes\n\nnotes"))
+	agents := filepath.Join(workDir, "AGENTS.md")
+	if err := os.WriteFile(agents, []byte("# Agents\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(workDir, "CLAUDE.md")
+	if err := os.Symlink("AGENTS.md", root); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if !copyStageCLAUDEMD(gitContextDir(), stagePath, true) {
+		t.Fatal("CLAUDE.md not written")
+	}
+	if fi, err := os.Lstat(root); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("CLAUDE.md is no longer a symlink: %v %v", fi, err)
+	}
+	if data, _ := os.ReadFile(agents); !strings.Contains(string(data), "# Agents") || !strings.Contains(string(data), mirrorBeginMarker) {
+		t.Errorf("AGENTS.md should keep its text and get the block:\n%s", data)
 	}
 }

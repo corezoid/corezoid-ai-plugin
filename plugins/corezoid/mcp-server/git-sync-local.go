@@ -9,12 +9,34 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 const (
 	mirrorBeginMarker = "<!-- BEGIN corezoid-mirror (auto-generated, do not edit inside) -->"
 	mirrorEndMarker   = "<!-- END corezoid-mirror -->"
 )
+
+// claudeMDMu serialises the read-merge-write of the project-root CLAUDE.md
+// (and the stage copy and process-index file written with it) in
+// copyStageCLAUDEMD, generateLocalCLAUDEMD and the bare index refresh. Tool
+// calls run in their own goroutines, and parallel pushes each regenerate it: a
+// merge that read the file while another call had it half written would drop
+// the developer's notes outside the mirror markers. Not reentrant — none of
+// these calls another while holding it.
+var claudeMDMu sync.Mutex
+
+// writeRootCLAUDEMD replaces the project-root CLAUDE.md atomically, so a
+// concurrent reader (the next merge, or the client loading it) sees the old or
+// the new file and never a truncated one. A symlinked CLAUDE.md (often to
+// AGENTS.md) is written through to its target: renaming over the link itself
+// would turn it into a plain file and silently cut the link.
+func writeRootCLAUDEMD(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	return writeFileAtomically(path, data, 0o644)
+}
 
 // isLocalOnlyContext returns true when .git-context/.git exists but has no
 // remote configured — i.e. the plugin is running in offline / local mode.
@@ -360,7 +382,7 @@ func writeProcessIndexFile(mode, root string, stageID int, stageName string, pro
 	}
 	body := "# Process index (generated, may be stale after local edits)\n\n" +
 		buildProcessIndex(stageID, stageName, processes)
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := writeFileAtomically(path, []byte(body), 0o644); err != nil {
 		logger.Warn("git-pull-context: could not write %s: %v", path, err)
 	}
 }
@@ -413,6 +435,9 @@ func injectMirrorBlock(existing, newBlock string) string {
 // into .git-context/<stagePath>/ and into the project root.
 // Commits the result to the local repo.
 func generateLocalCLAUDEMD(ctx context.Context, stagePath string) error {
+	claudeMDMu.Lock()
+	defer claudeMDMu.Unlock()
+
 	sid := func() int {
 		authStateMu.RLock()
 		defer authStateMu.RUnlock()
@@ -445,14 +470,14 @@ func generateLocalCLAUDEMD(ctx context.Context, stagePath string) error {
 	// produces. Writing the merged root file here made copyStageCLAUDEMD put
 	// the developer's own notes back into the root on the next server start,
 	// adding one more copy of them per launch.
-	if err := os.WriteFile(stageClaudeFile, []byte(newBlock), 0644); err != nil {
+	if err := writeFileAtomically(stageClaudeFile, []byte(newBlock), 0o644); err != nil {
 		return fmt.Errorf("cannot write stage CLAUDE.md: %w", err)
 	}
 
 	writeProcessIndexFile(mode, filepath.Dir(rootClaude), sid, stageName, processes)
 
 	// Copy to project root so Claude Code picks it up as context.
-	if err := os.WriteFile(rootClaude, []byte(merged), 0644); err != nil {
+	if err := writeRootCLAUDEMD(rootClaude, []byte(merged)); err != nil {
 		logger.Warn("git-pull-context: could not write CLAUDE.md to project root: %v", err)
 	}
 

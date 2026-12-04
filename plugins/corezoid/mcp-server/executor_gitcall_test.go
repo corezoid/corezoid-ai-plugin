@@ -88,7 +88,9 @@ func TestBuildGitCallNode_DialErrorNamesAddressAndSetting(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a dial error")
 	}
-	for _, want := range []string{"ws://127.0.0.1:1/api/1/sock_json", "derived from the API URL", `"ws_url"`, "~/.corezoid/config.json", "COREZOID_WS_URL"} {
+	for _, want := range []string{"ws://127.0.0.1:1/api/1/sock_json", "derived from the API URL", `"ws_url"`, "~/.corezoid/config.json", "COREZOID_WS_URL",
+		// The user sets it, not the model: the socket is sent the access token.
+		"ask the user", "Do not edit that file yourself"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("dial error missing %q:\n%v", want, err)
 		}
