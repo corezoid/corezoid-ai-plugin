@@ -826,8 +826,15 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 		}
 		return fresh
 	}
+	// The stage the snapshot goes to and the waiver is judged against. It is
+	// the stage the process lives in, which need not be the session's: pull
+	// and lint work across stages, so pinning the snapshot to the session
+	// stage blocked pushes of such processes on a stage mismatch.
+	snapshotStageID := v.StageID
 	if existingObjID != 0 {
 		projectID, envNotice := resolveAndCacheProjectID(v)
+		var retargetNote string
+		snapshotStageID, projectID, retargetNote = pushSnapshotTarget(v, existingObjID, projectID)
 		snapshotProjectID = projectID
 		// "Does this installation have snapshots at all" is asked BEFORE "could
 		// we resolve the target", because the answers mean different things and
@@ -840,16 +847,16 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 		// project/stage: it keys on the conv, and its positive control is `list
 		// commits` for that same conv (see snapshot_support.go). An inconclusive
 		// probe answers "supported", so an unproven environment still blocks.
-		switch supported := snapshotsSupported(v, existingObjID, projectID, v.StageID); {
+		switch supported := snapshotsSupported(v, existingObjID, projectID, snapshotStageID); {
 		case !supported:
 			// No snapshot object in this installation: there is nothing to
 			// capture and nothing to block on, so the push just proceeds.
 			snapshotNote = "Auto-snapshot skipped: this Corezoid environment does not support snapshots. The platform holds no rollback point — keep the .conv.json under version control if you need one."
 
-		case projectID != 0 && v.StageID != 0:
+		case projectID != 0 && snapshotStageID != 0:
 			name := src.name(jsonContent)
 			title := fmt.Sprintf("pre-push %s %s", name, time.Now().UTC().Format("2006-01-02 15:04"))
-			if snapObjID, snapVer, snapErr := v.CreateSnapshot(existingObjID, projectID, v.StageID, title); snapErr != nil {
+			if snapObjID, snapVer, snapErr := v.CreateSnapshot(existingObjID, projectID, snapshotStageID, title); snapErr != nil {
 				switch {
 				case processNeverDeployed(v, existingObjID):
 					// Expected for create-process → push-process: the API
@@ -867,7 +874,7 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 					// for a reason neither a retry nor allow_no_snapshot
 					// fixes, and the waiver below would be judged against
 					// the wrong stage. Say what is wrong instead.
-					if msg := snapshotLocationMismatch(v, existingObjID, snapErr); msg != "" {
+					if msg := snapshotLocationMismatch(v, existingObjID, snapshotStageID, snapErr); msg != "" {
 						return msg, true
 					}
 					// Resolution succeeded — we know exactly which stage this
@@ -875,7 +882,7 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 					// that stage directly rather than re-derived from
 					// parent_id (contrast the unresolved-target case below,
 					// which has to re-derive it).
-					policy := stubModePolicyForStage(v, v.StageID, projectID)
+					policy := stubModePolicyForStage(v, snapshotStageID, projectID)
 					waiverPolicy = &policy
 					if allowed, why := applySnapshotWaiverPolicy(policy, allowNoSnapshot); allowed {
 						snapshotNote = fmt.Sprintf("Warning: auto-snapshot could not be taken for process #%d — the CreateSnapshot API call failed (%v) — and allow_no_snapshot=true was passed. NO ROLLBACK POINT EXISTS for the version this push overwrites (%s).", existingObjID, snapErr, why)
@@ -911,6 +918,9 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 		}
 		if envNotice != "" && snapshotNote != "" {
 			snapshotNote += " " + envNotice
+		}
+		if retargetNote != "" && snapshotNote != "" {
+			snapshotNote += " " + retargetNote
 		}
 	}
 
@@ -949,7 +959,7 @@ func pushProcessCore(ctx context.Context, v *Executor, procID int, jsonContent s
 			// Only the snapshotless branch gets here without a policy: it asks
 			// no question of its own, so the lookup is paid here, on the
 			// destructive path, rather than on every push to such an install.
-			policy := snapshotWaiverPolicyForTarget(v, jsonContent, v.StageID, snapshotProjectID)
+			policy := snapshotWaiverPolicyForTarget(v, jsonContent, snapshotStageID, snapshotProjectID)
 			waiverPolicy = &policy
 		}
 		allowed, why := applySnapshotWaiverPolicy(*waiverPolicy, allowNoSnapshot)
@@ -2056,7 +2066,7 @@ func handleDeleteFolder(ctx context.Context, args map[string]interface{}) (strin
 // as possibly transient and offered allow_no_snapshot, so sessions retried,
 // re-pulled and then pushed every change with the waiver before finding out
 // they were logged into the wrong stage.
-func snapshotLocationMismatch(v *Executor, procID int, snapErr error) string {
+func snapshotLocationMismatch(v *Executor, procID, snapStageID int, snapErr error) string {
 	errText := snapErr.Error()
 	const tail = "\n\nThis is not a transient API failure, so retrying will not help, and allow_no_snapshot is the wrong fix: it would push without a rollback point, judged against the wrong stage."
 	if reCompanyMismatch.MatchString(errText) {
@@ -2070,9 +2080,9 @@ func snapshotLocationMismatch(v *Executor, procID int, snapErr error) string {
 		return fmt.Sprintf("Call login with stage_id=%s, then retry the push.", stage)
 	}
 	info, err := v.ShowProcessLifecycle(procID)
-	if err != nil || info.StageID == 0 || info.StageID == v.StageID {
+	if err != nil || info.StageID == 0 || info.StageID == snapStageID {
 		if strings.Contains(strings.ToLower(errText), "not in stage") {
-			return fmt.Sprintf("Push blocked: the pre-push snapshot of process #%d failed because the process is not in the session's stage %d (%v). Find the stage that contains the process with cz-structure list-stages. %s%s", procID, v.StageID, snapErr, fixFor("<that stage>"), tail)
+			return fmt.Sprintf("Push blocked: the pre-push snapshot of process #%d failed because the process is not in the session's stage %d (%v). Find the stage that contains the process with cz-structure list-stages. %s%s", procID, snapStageID, snapErr, fixFor("<that stage>"), tail)
 		}
 		return ""
 	}
@@ -2081,7 +2091,36 @@ func snapshotLocationMismatch(v *Executor, procID int, snapErr error) string {
 		where += fmt.Sprintf(" (project %d)", info.ProjectID)
 	}
 	fix := fixFor(strconv.Itoa(info.StageID))
-	return fmt.Sprintf("Push blocked: the pre-push snapshot of process #%d failed (%v) because the process lives in %s, but the session is on stage %d. %s%s", procID, snapErr, where, v.StageID, fix, tail)
+	return fmt.Sprintf("Push blocked: the pre-push snapshot of process #%d failed (%v) because the process lives in %s, but the session is on stage %d. %s%s", procID, snapErr, where, snapStageID, fix, tail)
+}
+
+// pushSnapshotTarget returns the stage and project the pre-push snapshot of
+// procID belongs in, plus a note when that is not the session's stage. The
+// server knows where the process lives, so a process pulled from another stage
+// is snapshotted (and its allow_no_snapshot waiver judged) in that stage rather
+// than being blocked on a mismatch with the session.
+//
+// Hosted mode keeps the session scope: hostedCheckPushStage has already
+// refused a push whose scope.stage_id differs from the process's stage. When
+// the lookup fails, the session values are returned unchanged and the snapshot
+// error (if any) is explained by snapshotLocationMismatch as before.
+func pushSnapshotTarget(v *Executor, procID, sessionProjectID int) (int, int, string) {
+	if hostedMode || procID == 0 {
+		return v.StageID, sessionProjectID, ""
+	}
+	info, err := v.ShowProcessLifecycle(procID)
+	if err != nil || info.StageID == 0 || info.StageID == v.StageID {
+		return v.StageID, sessionProjectID, ""
+	}
+	projectID := info.ProjectID
+	if projectID == 0 {
+		projectID = v.GetProjectIDByStageID(info.StageID)
+	}
+	if projectID == 0 {
+		return v.StageID, sessionProjectID, ""
+	}
+	note := fmt.Sprintf("(Process #%d lives in stage %d, project %d, not the session's stage %d: the snapshot was taken there; the session stage was not changed.)", procID, info.StageID, projectID, v.StageID)
+	return info.StageID, projectID, note
 }
 
 // handleCreateAlias creates a Corezoid alias (short_name → conv) pointing at
