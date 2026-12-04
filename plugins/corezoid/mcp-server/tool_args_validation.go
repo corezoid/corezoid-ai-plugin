@@ -150,6 +150,12 @@ var toolArgAliases = map[string]map[string]string{
 		"file_path": "process_path",
 		"path":      "process_path",
 	},
+	// The API names a task's id obj_id, and show-task/list-node-tasks print it
+	// that way, so models carry obj_id into delete-task (along with node_id,
+	// which the schema accepts and the handler ignores).
+	"delete-task": {
+		"obj_id": "task_id",
+	},
 }
 
 // applyArgAliases rewrites aliased argument names to their canonical form for

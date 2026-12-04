@@ -1248,6 +1248,54 @@ func TestHandleToolCall_DeleteTask_MissingRefAndTaskID(t *testing.T) {
 	_ = result
 }
 
+// Models copied node_id (and obj_id) from a listing into delete-task and spent a
+// call on the unknown-argument error. node_id is ignored in favour of the
+// task's current node; obj_id is the task id under its API name.
+func TestHandleToolCall_DeleteTask_RedundantNodeAndObjID(t *testing.T) {
+	resetGlobals(t)
+	seen := mockShowTaskServer(t, map[string]interface{}{"proc": "ok", "obj_id": "task-1", "node_id": "current-node"})
+
+	result, isErr := handleToolCall(context.Background(), "cz-tasks", map[string]interface{}{
+		"action": "delete-task",
+		"args": map[string]interface{}{
+			"process_id": float64(123),
+			"obj_id":     "task-1",
+			"node_id":    "stale-node",
+		},
+	})
+	if isErr {
+		t.Fatalf("expected success, got error: %q", result)
+	}
+	if len(*seen) != 2 {
+		t.Fatalf("expected show + delete ops, got %v", *seen)
+	}
+	if (*seen)[0]["obj_id"] != "task-1" {
+		t.Errorf("show op obj_id = %v, want task-1", (*seen)[0]["obj_id"])
+	}
+	del := (*seen)[1]
+	if del["type"] != "delete" || del["obj_id"] != "task-1" || del["node_id"] != "current-node" {
+		t.Errorf("delete op = %v, want obj_id task-1 on the resolved node current-node", del)
+	}
+}
+
+func TestHandleToolCall_DeleteTask_ConflictingObjIDAndTaskID(t *testing.T) {
+	resetGlobals(t)
+	seen := mockShowTaskServer(t, map[string]interface{}{"proc": "ok"})
+	result, isErr := handleToolCall(context.Background(), "delete-task", map[string]interface{}{
+		"process_id": float64(123),
+		"task_id":    "task-1",
+		"obj_id":     "task-2",
+	})
+	// The unknown-argument error also names obj_id, so match the conflict
+	// message itself: only it shows obj_id is read as task_id.
+	if !isErr || !strings.Contains(result, "obj_id and task_id are the same argument") {
+		t.Errorf("expected the obj_id/task_id conflict error, got isErr=%v %q", isErr, result)
+	}
+	if len(*seen) != 0 {
+		t.Errorf("no request may be sent for conflicting ids, got %v", *seen)
+	}
+}
+
 // ---- list-task-history / list-node-tasks argument validation ---------------
 
 func TestHandleToolCall_ListTaskHistory_MissingArg(t *testing.T) {
