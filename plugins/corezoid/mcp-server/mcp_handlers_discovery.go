@@ -211,11 +211,6 @@ func handleListStages(ctx context.Context, args map[string]interface{}) (string,
 	return sb.String(), false
 }
 
-// handleListAliases prints the aliases (short_name -> target process) defined
-// in a project's stage. An optional short_name filters the result to one
-// exact match, so a caller that already knows the alias it needs (e.g.
-// resolving a Smart API receiver by name) gets a one-line answer instead of
-// scanning the full table.
 // aliasScopeArgs resolves the stage and project list-aliases runs against.
 // Only the stage really identifies the alias table: it defaults to the stage
 // configured for the current folder/session, and the project — which a stage
@@ -252,6 +247,11 @@ func aliasScopeArgs(v *Executor, args map[string]interface{}, companyID string) 
 	return stageID, projectID, nil
 }
 
+// handleListAliases prints the aliases (short_name -> target process) defined
+// in a project's stage. An optional short_name filters the result to one
+// exact match, so a caller that already knows the alias it needs (e.g.
+// resolving a Smart API receiver by name) gets a one-line answer instead of
+// scanning the full table.
 func handleListAliases(ctx context.Context, args map[string]interface{}) (string, bool) {
 	v := NewValidator(ctx, 0)
 	companyID, err := companyIDArg(v, args)
