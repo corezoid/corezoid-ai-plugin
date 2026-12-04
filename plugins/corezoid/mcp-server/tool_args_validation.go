@@ -143,6 +143,13 @@ var toolArgAliases = map[string]map[string]string{
 		"email":  "name",
 		"type":   "kind",
 	},
+	// File tools call their path argument file_path (or path); right after a
+	// pull or layout, models carried that name into lint-process and spent a
+	// call on the unknown-argument error — several when lints were batched.
+	"lint-process": {
+		"file_path": "process_path",
+		"path":      "process_path",
+	},
 	// The API names a task's id obj_id, and show-task/list-node-tasks print it
 	// that way, so models carry obj_id into delete-task (along with node_id,
 	// which the schema accepts and the handler ignores).
