@@ -866,7 +866,7 @@ var collapsedToolRegistry = []mcpTool{
 	},
 	{
 		Name:        "delete-task",
-		Description: "Delete a task from a process. At least one of task_id or ref must be provided. If only ref is given, the task_id and node_id are resolved automatically.",
+		Description: "Delete a task from a process. At least one of task_id or ref must be provided. The task's current node is always resolved automatically — no node_id is needed.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -882,6 +882,10 @@ var collapsedToolRegistry = []mcpTool{
 				"ref": map[string]interface{}{
 					"type":        "string",
 					"description": "Task reference string",
+				},
+				"node_id": map[string]interface{}{
+					"type":        "string",
+					"description": "Not needed and ignored: the task's current node is looked up before deleting, since a node_id from an earlier listing may be stale.",
 				},
 			},
 			"required": []string{"process_id"},

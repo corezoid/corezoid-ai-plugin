@@ -623,6 +623,8 @@ func handleModifyTask(ctx context.Context, args map[string]interface{}) (string,
 // handleDeleteTask removes a task. The Corezoid delete-task RPC requires both
 // the resolved obj_id and the current node_id, so we issue a show-task first
 // to look those up regardless of whether the caller passed task_id or ref.
+// A caller-supplied node_id is accepted but ignored: it is usually copied from
+// an earlier listing and may be stale, and the show above gives the current one.
 func handleDeleteTask(ctx context.Context, args map[string]interface{}) (string, bool) {
 	processID, err := intArg(args, "process_id")
 	if err != nil {
