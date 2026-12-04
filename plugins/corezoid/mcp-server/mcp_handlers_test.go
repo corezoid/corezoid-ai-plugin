@@ -1286,8 +1286,10 @@ func TestHandleToolCall_DeleteTask_ConflictingObjIDAndTaskID(t *testing.T) {
 		"task_id":    "task-1",
 		"obj_id":     "task-2",
 	})
-	if !isErr || !strings.Contains(result, "obj_id") {
-		t.Errorf("expected an error naming obj_id, got isErr=%v %q", isErr, result)
+	// The unknown-argument error also names obj_id, so match the conflict
+	// message itself: only it shows obj_id is read as task_id.
+	if !isErr || !strings.Contains(result, "obj_id and task_id are the same argument") {
+		t.Errorf("expected the obj_id/task_id conflict error, got isErr=%v %q", isErr, result)
 	}
 	if len(*seen) != 0 {
 		t.Errorf("no request may be sent for conflicting ids, got %v", *seen)
