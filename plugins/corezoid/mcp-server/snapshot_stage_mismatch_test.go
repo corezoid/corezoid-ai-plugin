@@ -6,16 +6,24 @@ import (
 	"testing"
 )
 
-// pushWithFailingSnapshot pushes a deployed process while CreateSnapshot fails
-// with snapDesc and `show conv` reports the process in convStage. It returns
-// the push result and whether nodes were written.
-func pushWithFailingSnapshot(t *testing.T, snapDesc string, convStage int, allowNoSnapshot bool) (string, bool, bool) {
+// stageMismatchPush describes one push of a deployed process (#123) while the
+// session is on stage 20 and `show conv` reports the process in convStage
+// (project 11).
+type stageMismatchPush struct {
+	snapDesc        string // CreateSnapshot error text; "" lets the snapshot succeed
+	convStage       int
+	immutableStage  int // `show stage` reports this stage id as immutable
+	allowNoSnapshot bool
+}
+
+// run returns the push result, whether it is an error, whether nodes were
+// written, and the stage_id/project_id of the last CreateSnapshot op.
+func (c stageMismatchPush) run(t *testing.T) (result string, isErr, pushed bool, snapStage, snapProject int) {
 	t.Helper()
 	resetGlobals(t)
 	t.Cleanup(resetSnapshotSupportCache)
 	name := writeDeployedConv(t)
 
-	pushed := false
 	srv, _ := mockAPIServer(t, func(ops []map[string]interface{}) interface{} {
 		op := ops[0]
 		typ, _ := op["type"].(string)
@@ -24,13 +32,19 @@ func pushWithFailingSnapshot(t *testing.T, snapDesc string, convStage int, allow
 		case typ == "list" && obj == "snapshots":
 			return wrapOp(map[string]interface{}{"proc": "ok", "list": []interface{}{}})
 		case typ == "create" && obj == "snapshot":
-			return wrapOp(map[string]interface{}{"proc": "error", "description": snapDesc})
+			snapStage = toInt(op["stage_id"])
+			snapProject = toInt(op["project_id"])
+			if c.snapDesc != "" {
+				return wrapOp(map[string]interface{}{"proc": "error", "description": c.snapDesc})
+			}
+			return wrapOp(map[string]interface{}{"proc": "ok", "obj_id": 77, "version": 5})
 		case typ == "list" && obj == "conv":
 			return wrapOp(deployedProcessOp())
 		case typ == "show" && obj == "conv":
-			return wrapOp(map[string]interface{}{"proc": "ok", "obj_id": 123, "status": "active", "stage_id": convStage, "project_id": 11})
+			return wrapOp(map[string]interface{}{"proc": "ok", "obj_id": 123, "status": "active", "stage_id": c.convStage, "project_id": 11})
 		case typ == "show" && obj == "stage":
-			return wrapOp(map[string]interface{}{"proc": "ok", "immutable": false, "title": "develop", "short_name": "dev"})
+			immutable := c.immutableStage != 0 && toInt(op["obj_id"]) == c.immutableStage
+			return wrapOp(map[string]interface{}{"proc": "ok", "immutable": immutable, "title": "develop", "short_name": "dev"})
 		case typ == "create" && obj == "node":
 			pushed = true
 			results := make([]interface{}, len(ops))
@@ -46,46 +60,68 @@ func pushWithFailingSnapshot(t *testing.T, snapDesc string, convStage int, allow
 	stageID = 20
 	cachedProjectID = 10
 
-	result, isErr := handlePushProcess(context.Background(), map[string]interface{}{
+	result, isErr = handlePushProcess(context.Background(), map[string]interface{}{
 		"process_path":      name,
 		"adopt_existing":    true,
-		"allow_no_snapshot": allowNoSnapshot,
+		"allow_no_snapshot": c.allowNoSnapshot,
 	})
+	return result, isErr, pushed, snapStage, snapProject
+}
+
+// pushWithFailingSnapshot pushes a deployed process while CreateSnapshot fails
+// with snapDesc and `show conv` reports the process in convStage.
+func pushWithFailingSnapshot(t *testing.T, snapDesc string, convStage int, allowNoSnapshot bool) (string, bool, bool) {
+	t.Helper()
+	result, isErr, pushed, _, _ := stageMismatchPush{snapDesc: snapDesc, convStage: convStage, allowNoSnapshot: allowNoSnapshot}.run(t)
 	return result, isErr, pushed
 }
 
-// A process that lives in another stage than the session used to get "retry
-// if transient, otherwise allow_no_snapshot=true". The block must name both
-// stages and login as the fix, and must not offer the waiver.
-func TestHandlePushProcess_SnapshotStageMismatchNamesStageAndLogin(t *testing.T) {
-	result, isErr, _ := pushWithFailingSnapshot(t, "Access denied", 30, false)
-	if !isErr {
-		t.Fatalf("expected the push to be blocked, got:\n%s", result)
+// Regression of #244 (issue #301): a process that lives in another stage than
+// the session was blocked at the pre-push snapshot, leaving a manual session
+// switch or allow_no_snapshot as the only ways out. The snapshot must go to the
+// process's own stage and project, and the push must proceed.
+func TestHandlePushProcess_SnapshotTakenInProcessStage(t *testing.T) {
+	result, isErr, pushed, snapStage, snapProject := stageMismatchPush{convStage: 30}.run(t)
+	if isErr || !pushed {
+		t.Fatalf("push of a process from another stage must succeed (pushed=%v):\n%s", pushed, result)
 	}
-	for _, want := range []string{
-		"lives in stage 30 (project 11)",
-		"session is on stage 20",
-		"login with stage_id=30",
-		"not a transient API failure",
-	} {
+	if snapStage != 30 || snapProject != 11 {
+		t.Errorf("snapshot went to stage %d / project %d, want the process's stage 30 / project 11", snapStage, snapProject)
+	}
+	for _, want := range []string{"Snapshot created before push", "lives in stage 30", "session stage was not changed"} {
 		if !strings.Contains(result, want) {
 			t.Errorf("result missing %q:\n%s", want, result)
 		}
 	}
-	if strings.Contains(result, "re-run with allow_no_snapshot=true") || strings.Contains(result, "retry the push;") {
-		t.Errorf("a stage mismatch must not suggest the waiver or a plain retry:\n%s", result)
+}
+
+// The session stage is unchanged when the process lives there: no extra note.
+func TestHandlePushProcess_SnapshotSameStageNoRetargetNote(t *testing.T) {
+	result, isErr, pushed, snapStage, snapProject := stageMismatchPush{convStage: 20}.run(t)
+	if isErr || !pushed {
+		t.Fatalf("push must succeed (pushed=%v):\n%s", pushed, result)
+	}
+	if snapStage != 20 || snapProject != 10 {
+		t.Errorf("snapshot went to stage %d / project %d, want session stage 20 / project 10", snapStage, snapProject)
+	}
+	if strings.Contains(result, "lives in stage") {
+		t.Errorf("same-stage push must not carry a retarget note:\n%s", result)
 	}
 }
 
-// The waiver is judged against the session's stage, which is the wrong one
-// here: allow_no_snapshot must not push the process blind.
-func TestHandlePushProcess_SnapshotStageMismatchNotWaivable(t *testing.T) {
-	result, isErr, pushed := pushWithFailingSnapshot(t, "Access denied", 30, true)
+// When the snapshot fails in the process's own stage, allow_no_snapshot is
+// judged against that stage, not the session's: an immutable process stage
+// refuses the waiver even though the session stage is mutable.
+func TestHandlePushProcess_SnapshotWaiverJudgedOnProcessStage(t *testing.T) {
+	result, isErr, pushed, snapStage, _ := stageMismatchPush{snapDesc: "Internal server error", convStage: 30, immutableStage: 30, allowNoSnapshot: true}.run(t)
 	if !isErr || pushed {
-		t.Fatalf("allow_no_snapshot must not waive a stage mismatch (pushed=%v):\n%s", pushed, result)
+		t.Fatalf("waiver on an immutable process stage must be refused (pushed=%v):\n%s", pushed, result)
 	}
-	if !strings.Contains(result, "login with stage_id=30") {
-		t.Errorf("result must name login as the fix:\n%s", result)
+	if snapStage != 30 {
+		t.Errorf("snapshot went to stage %d, want 30", snapStage)
+	}
+	if !strings.Contains(result, "not accepted here") {
+		t.Errorf("result must refuse the waiver by target policy:\n%s", result)
 	}
 }
 
