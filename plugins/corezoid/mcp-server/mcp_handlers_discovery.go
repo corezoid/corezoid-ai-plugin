@@ -216,17 +216,49 @@ func handleListStages(ctx context.Context, args map[string]interface{}) (string,
 // exact match, so a caller that already knows the alias it needs (e.g.
 // resolving a Smart API receiver by name) gets a one-line answer instead of
 // scanning the full table.
+// aliasScopeArgs resolves the stage and project list-aliases runs against.
+// Only the stage really identifies the alias table: it defaults to the stage
+// configured for the current folder/session, and the project — which a stage
+// belongs to exactly one of — is looked up from it when omitted. Models used
+// to call list-aliases with just a stage (or just a short_name), hit a
+// "missing project_id" error, then a second one, and burn several calls
+// looking the project up by hand.
+func aliasScopeArgs(v *Executor, args map[string]interface{}, companyID string) (stageID, projectID int, err error) {
+	if _, ok := args["stage_id"]; ok {
+		if stageID, err = intArg(args, "stage_id"); err != nil {
+			return 0, 0, err
+		}
+	} else {
+		stageID = v.StageID
+	}
+	if _, ok := args["project_id"]; ok {
+		if projectID, err = intArg(args, "project_id"); err != nil {
+			return 0, 0, err
+		}
+	}
+	if stageID == 0 {
+		if projectID == 0 {
+			return 0, 0, fmt.Errorf("missing required argument: stage_id (no stage is configured for this folder) — pass stage_id; project_id is looked up from it, or get both from list-projects / list-stages")
+		}
+		return 0, 0, fmt.Errorf("missing required argument: stage_id (no stage is configured for this folder) — call list-stages with project_id %d and pass one of its stage ids", projectID)
+	}
+	if projectID == 0 {
+		lookup := *v
+		lookup.WorkspaceID = companyID
+		if projectID = lookup.GetProjectIDByStageID(stageID); projectID == 0 {
+			return 0, 0, fmt.Errorf("could not determine the project of stage %d — check stage_id, or pass project_id explicitly (from list-projects)", stageID)
+		}
+	}
+	return stageID, projectID, nil
+}
+
 func handleListAliases(ctx context.Context, args map[string]interface{}) (string, bool) {
-	projectID, err := intArg(args, "project_id")
-	if err != nil {
-		return "Error: " + err.Error(), true
-	}
-	stageID, err := intArg(args, "stage_id")
-	if err != nil {
-		return "Error: " + err.Error(), true
-	}
 	v := NewValidator(ctx, 0)
 	companyID, err := companyIDArg(v, args)
+	if err != nil {
+		return "Error: " + err.Error(), true
+	}
+	stageID, projectID, err := aliasScopeArgs(v, args, companyID)
 	if err != nil {
 		return "Error: " + err.Error(), true
 	}

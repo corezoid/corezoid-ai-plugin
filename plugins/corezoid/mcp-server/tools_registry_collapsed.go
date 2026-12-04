@@ -554,18 +554,18 @@ var collapsedToolRegistry = []mcpTool{
 	},
 	{
 		Name:        "list-aliases",
-		Description: "List the aliases (short_name -> target process) defined in a Corezoid project's stage. Pass short_name to filter to one exact match instead of scanning the full table — the common case when resolving a known alias (e.g. a Smart API receiver) to its conv_id.",
+		Description: "List the aliases (short_name -> target process) defined in a Corezoid project's stage. Pass short_name to filter to one exact match instead of scanning the full table — the common case when resolving a known alias (e.g. a Smart API receiver) to its conv_id. No argument is strictly required: stage_id defaults to the configured stage, project_id is looked up from the stage, company_id defaults to the login workspace.",
 		Annotations: toolHints(hintReadOnly, hintSafe, hintIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"project_id": map[string]interface{}{
 					"type":        "integer",
-					"description": "Project ID the stage belongs to",
+					"description": "Optional: project ID the stage belongs to. Looked up from stage_id when omitted.",
 				},
 				"stage_id": map[string]interface{}{
 					"type":        "integer",
-					"description": "Stage ID whose aliases to list",
+					"description": "Stage ID whose aliases to list. Defaults to the stage configured for the current folder.",
 				},
 				"company_id": map[string]interface{}{
 					"type":        "string",
@@ -580,7 +580,6 @@ var collapsedToolRegistry = []mcpTool{
 					"description": "Optional: return only the alias with this exact short_name",
 				},
 			},
-			"required": []string{"project_id", "stage_id"},
 		},
 	},
 	{
