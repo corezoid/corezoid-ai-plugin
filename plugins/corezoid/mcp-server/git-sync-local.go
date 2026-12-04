@@ -170,11 +170,11 @@ const (
 // empty or unrecognised one.
 func parseProcessIndexMode(v string) (mode string, ok bool) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case processIndexInline, "on", "true", "1":
+	case processIndexInline:
 		return processIndexInline, true
 	case processIndexFile:
 		return processIndexFile, true
-	case processIndexOff, "false", "0", "no":
+	case processIndexOff:
 		return processIndexOff, true
 	}
 	return "", false
@@ -184,11 +184,17 @@ func parseProcessIndexMode(v string) (mode string, ok bool) {
 // process_index field of the current folder in ~/.corezoid/config.json, or
 // "inline" when it is absent or not one of inline, file, off.
 func processIndexMode() string {
-	if c, err := LoadConfig(); err == nil {
-		if i := matchFolder(c.Folders, resolveWorkDir()); i >= 0 {
-			if m, ok := parseProcessIndexMode(c.Folders[i].ProcessIndex); ok {
+	c, err := LoadConfig()
+	if err != nil {
+		logger.Warn("process_index: cannot read config, using %s: %v", processIndexInline, err)
+		return processIndexInline
+	}
+	if i := matchFolder(c.Folders, resolveWorkDir()); i >= 0 {
+		if raw := c.Folders[i].ProcessIndex; raw != "" {
+			if m, ok := parseProcessIndexMode(raw); ok {
 				return m
 			}
+			logger.Warn("process_index: %q is not inline, file or off, using %s", raw, processIndexInline)
 		}
 	}
 	return processIndexInline
@@ -280,15 +286,14 @@ func refreshProcessIndexFile(mode, root string) {
 }
 
 // stripProcessIndex removes the "## Stage … process index" section from a
-// mirror block. The mirror bot's CLAUDE.md always carries the index, so
-// copyStageCLAUDEMD drops it when the folder's process_index is off or file. Notes
-// before the section and anything after the end marker are untouched.
-func stripProcessIndex(block string) string {
+// mirror block and reports whether it found one. The section runs from its
+// heading to the next "## " heading or the end marker, so sections the bot
+// writes after the index stay. The mirror bot's CLAUDE.md always carries the
+// index, so copyStageCLAUDEMD drops it when the folder's process_index is off
+// or file; Developer Notes and anything outside the markers are untouched.
+func stripProcessIndex(block string) (string, bool) {
 	start := -1
-	if strings.HasPrefix(block, "## Stage ") {
-		start = 0
-	}
-	for off := 0; start == -1 && off < len(block); {
+	for off := 0; off < len(block); {
 		i := strings.Index(block[off:], "\n## Stage ")
 		if i == -1 {
 			break
@@ -304,13 +309,17 @@ func stripProcessIndex(block string) string {
 		off += i + 1
 	}
 	if start == -1 {
-		return block
+		return block, false
 	}
 	end := strings.Index(block[start:], mirrorEndMarker)
 	if end == -1 {
-		return block
+		return block, false
 	}
-	return block[:start] + block[start+end:]
+	section := block[start : start+end]
+	if next := strings.Index(section[1:], "\n## "); next != -1 {
+		end = next + 2 // keep the "\n" that ends the last index line
+	}
+	return block[:start] + block[start+end:], true
 }
 
 // processIndexGitignore keeps the generated file out of the user's commits: it

@@ -97,7 +97,7 @@ func TestCopyStageCLAUDEMDDoesNotDuplicateNotes(t *testing.T) {
 	}
 
 	for i := 0; i < 3; i++ {
-		copyStageCLAUDEMD(gitContextDir(), stagePath)
+		copyStageCLAUDEMD(gitContextDir(), stagePath, false)
 	}
 
 	data, err := os.ReadFile(rootFile)
@@ -113,18 +113,41 @@ func TestCopyStageCLAUDEMDDoesNotDuplicateNotes(t *testing.T) {
 	}
 }
 
-// setFolderProcessIndex isolates HOME, chdirs into a fresh folder and stores
-// mode (when non-empty) as that folder's process_index.
+// setFolderProcessIndex isolates HOME, chdirs into a fresh folder, creates its
+// config entry and stores mode (possibly empty) as that folder's process_index.
 func setFolderProcessIndex(t *testing.T, mode string) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Chdir(t.TempDir())
-	if mode == "" {
-		return
-	}
+	t.Chdir(tmpHomeAndCWD(t)) // isolated HOME/USERPROFILE and COREZOID_WORK_DIR, as in config_test.go
+	// An entry always exists, as after login; mode "" leaves process_index unset.
 	if err := UpdateCurrent(func(f *Folder) { f.ProcessIndex = mode }); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// setupMirrorLikeContext turns the current test folder into one with a git
+// mirror: .git-context/ is a repo with a remote (so isLocalOnlyContext is
+// false), holds the bot's CLAUDE.md for stagePath, and the stage path is set.
+// A git failure fails the test: skipping it hid three of these tests.
+func setupMirrorLikeContext(t *testing.T, stagePath, botBlock string) {
+	t.Helper()
+	ctx := context.Background()
+	stageDir := filepath.Join(gitContextDir(), stagePath)
+	if err := os.MkdirAll(stageDir, 0o755); err != nil { // also creates .git-context/
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.invalid/m.git"}} {
+		if out, err := runGit(ctx, gitContextDir(), args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stageDir, "CLAUDE.md"), []byte(botBlock), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	authStateMu.Lock()
+	prev := gitStagePath
+	gitStagePath = stagePath
+	authStateMu.Unlock()
+	t.Cleanup(func() { authStateMu.Lock(); gitStagePath = prev; authStateMu.Unlock() })
 }
 
 func TestProcessIndexModes(t *testing.T) {
@@ -163,7 +186,9 @@ func TestProcessIndexModeIsPerFolder(t *testing.T) {
 	if got := processIndexMode(); got != processIndexOff {
 		t.Fatalf("configured folder: got %q, want off", got)
 	}
-	t.Chdir(t.TempDir())
+	other := t.TempDir()
+	t.Setenv("COREZOID_WORK_DIR", other)
+	t.Chdir(other)
 	if got := processIndexMode(); got != processIndexInline {
 		t.Errorf("unrelated folder: got %q, want inline", got)
 	}
@@ -172,20 +197,30 @@ func TestProcessIndexModeIsPerFolder(t *testing.T) {
 func TestStripProcessIndex(t *testing.T) {
 	notes := "## Developer Notes\n\n### Context\n\nkeep me\n\n"
 	index := "## Stage 83_dev process index\n\n- a  `a.conv.json`  (id 1)\n"
-	tests := []struct{ name, in, want string }{
+	tests := []struct {
+		name, in, want string
+		found          bool
+	}{
 		{"notes and index", mirrorBeginMarker + "\n" + notes + index + mirrorEndMarker + "\n",
-			mirrorBeginMarker + "\n" + notes + mirrorEndMarker + "\n"},
+			mirrorBeginMarker + "\n" + notes + mirrorEndMarker + "\n", true},
 		{"index only", mirrorBeginMarker + "\n" + index + mirrorEndMarker + "\n",
-			mirrorBeginMarker + "\n" + mirrorEndMarker + "\n"},
+			mirrorBeginMarker + "\n" + mirrorEndMarker + "\n", true},
 		{"no index", mirrorBeginMarker + "\n" + notes + mirrorEndMarker + "\n",
-			mirrorBeginMarker + "\n" + notes + mirrorEndMarker + "\n"},
+			mirrorBeginMarker + "\n" + notes + mirrorEndMarker + "\n", false},
 		{"content after end marker kept", mirrorBeginMarker + "\n" + index + mirrorEndMarker + "\ntail\n",
-			mirrorBeginMarker + "\n" + mirrorEndMarker + "\ntail\n"},
+			mirrorBeginMarker + "\n" + mirrorEndMarker + "\ntail\n", true},
+		{"a section after the index stays", mirrorBeginMarker + "\n" + notes + index + "## Other\n\nkeep too\n" + mirrorEndMarker + "\n",
+			mirrorBeginMarker + "\n" + notes + "## Other\n\nkeep too\n" + mirrorEndMarker + "\n", true},
+		{"a Stage heading that is not an index stays", mirrorBeginMarker + "\n## Stage notes\n\nkeep\n" + mirrorEndMarker + "\n",
+			mirrorBeginMarker + "\n## Stage notes\n\nkeep\n" + mirrorEndMarker + "\n", false},
+		{"unknown heading is left alone", mirrorBeginMarker + "\n## Processes of stage 83\n\n- a\n" + mirrorEndMarker + "\n",
+			mirrorBeginMarker + "\n## Processes of stage 83\n\n- a\n" + mirrorEndMarker + "\n", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := stripProcessIndex(tt.in); got != tt.want {
-				t.Errorf("got\n%q\nwant\n%q", got, tt.want)
+			got, found := stripProcessIndex(tt.in)
+			if got != tt.want || found != tt.found {
+				t.Errorf("got\n%q found=%v\nwant\n%q found=%v", got, found, tt.want, tt.found)
 			}
 		})
 	}
@@ -207,7 +242,7 @@ func TestCopyStageCLAUDEMDDropsIndex(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(stageDir, "CLAUDE.md"), []byte(src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			copyStageCLAUDEMD(gitContextDir(), stagePath)
+			copyStageCLAUDEMD(gitContextDir(), stagePath, false)
 			data, err := os.ReadFile(filepath.Join(workDir, "CLAUDE.md"))
 			if err != nil {
 				t.Fatal(err)
@@ -247,7 +282,7 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	copyStageCLAUDEMD(gitContextDir(), stagePath)
+	copyStageCLAUDEMD(gitContextDir(), stagePath, false)
 
 	root, err := os.ReadFile(filepath.Join(workDir, "CLAUDE.md"))
 	if err != nil {
@@ -279,7 +314,7 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 	ctx := context.Background()
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.invalid/m.git"}} {
 		if _, err := runGit(ctx, gitContextDir(), args...); err != nil {
-			t.Skipf("git unavailable: %v", err)
+			t.Fatalf("git %v: %v", args, err)
 		}
 	}
 	regenerateLocalCLAUDEMDIfNeeded(ctx)
@@ -292,7 +327,7 @@ func TestMirrorModeProcessIndexFile(t *testing.T) {
 	if err := UpdateCurrent(func(f *Folder) { f.ProcessIndex = "off" }); err != nil {
 		t.Fatal(err)
 	}
-	copyStageCLAUDEMD(gitContextDir(), stagePath)
+	copyStageCLAUDEMD(gitContextDir(), stagePath, false)
 	if _, err := os.Stat(idxPath); !os.IsNotExist(err) {
 		t.Errorf("index file should be removed in off mode, stat err = %v", err)
 	}
@@ -345,25 +380,7 @@ func TestMirrorModePushReappliesSetting(t *testing.T) {
 	setFolderProcessIndex(t, "")
 	workDir, _ := os.Getwd()
 	ctx := context.Background()
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.invalid/m.git"}} {
-		if _, err := runGit(ctx, gitContextDir(), args...); err != nil {
-			t.Skipf("git unavailable: %v", err)
-		}
-	}
-	const stagePath = "1_dev"
-	stageDir := filepath.Join(gitContextDir(), stagePath)
-	if err := os.MkdirAll(stageDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	src := testMirrorBlock("## Developer Notes\n\nnotes\n\n## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)")
-	if err := os.WriteFile(filepath.Join(stageDir, "CLAUDE.md"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	authStateMu.Lock()
-	prev := gitStagePath
-	gitStagePath = stagePath
-	authStateMu.Unlock()
-	t.Cleanup(func() { authStateMu.Lock(); gitStagePath = prev; authStateMu.Unlock() })
+	setupMirrorLikeContext(t, "1_dev", testMirrorBlock("## Developer Notes\n\nnotes\n\n## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)"))
 
 	regenerateLocalCLAUDEMDIfNeeded(ctx)
 	root := filepath.Join(workDir, "CLAUDE.md")
@@ -401,8 +418,17 @@ func TestHandleSetProcessIndex(t *testing.T) {
 	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "nope"}); !isErr {
 		t.Error("an unknown mode must be an error")
 	}
-	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"}); isErr {
-		t.Fatal("set off failed")
+	// Aliases are not modes.
+	if _, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "true"}); !isErr {
+		t.Error("\"true\" must not be accepted")
+	}
+	msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"})
+	if isErr {
+		t.Fatalf("set off: %s", msg)
+	}
+	// No .git-context here: saved, but the reply must not claim CLAUDE.md was updated.
+	if strings.Contains(msg, "CLAUDE.md updated") || !strings.Contains(msg, "next pull-folder") {
+		t.Errorf("reply claims more than happened: %q", msg)
 	}
 	if got := processIndexMode(); got != processIndexOff {
 		t.Errorf("after set: got %q, want off", got)
@@ -411,8 +437,93 @@ func TestHandleSetProcessIndex(t *testing.T) {
 	if err != nil || len(c.Folders) != 1 || c.Folders[0].ProcessIndex != "off" {
 		t.Errorf("config not persisted: %+v err=%v", c, err)
 	}
-	// Setting must not drop or expose the other fields of the entry.
-	if msg, _ := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "file"}); strings.Contains(msg, "access_token") {
-		t.Errorf("reply must not mention credentials: %q", msg)
+}
+
+// A folder with no config entry is refused instead of getting a bare one.
+func TestHandleSetProcessIndexNeedsLogin(t *testing.T) {
+	tmpHome(t)
+	t.Chdir(os.Getenv("COREZOID_WORK_DIR"))
+	msg, isErr := handleSetProcessIndex(context.Background(), map[string]interface{}{"mode": "file"})
+	if !isErr || !strings.Contains(msg, "login") {
+		t.Errorf("want a login error, got %q isErr=%v", msg, isErr)
+	}
+	if c, _ := LoadConfig(); len(c.Folders) != 0 {
+		t.Errorf("a bare entry was created: %+v", c.Folders)
+	}
+}
+
+// With a real stage, the reply says CLAUDE.md was updated.
+func TestHandleSetProcessIndexReportsApplied(t *testing.T) {
+	setFolderProcessIndex(t, "")
+	workDir, _ := os.Getwd()
+	ctx := context.Background()
+	setupMirrorLikeContext(t, "1_dev", testMirrorBlock("## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)"))
+
+	msg, isErr := handleSetProcessIndex(ctx, map[string]interface{}{"mode": "off"})
+	if isErr || !strings.Contains(msg, "CLAUDE.md updated") {
+		t.Errorf("got %q isErr=%v", msg, isErr)
+	}
+	if data, _ := os.ReadFile(filepath.Join(workDir, "CLAUDE.md")); strings.Contains(string(data), "(id 9)") {
+		t.Errorf("index should be gone from CLAUDE.md:\n%s", data)
+	}
+}
+
+// copyStageCLAUDEMD runs before pull-folder downloads anything, so in file mode
+// it must not rescan every process when the index file already exists: the
+// post-pull refresh rebuilds it. It does write it when it is missing.
+func TestCopyStageCLAUDEMDDoesNotRescanExistingIndexFile(t *testing.T) {
+	setFolderProcessIndex(t, "file")
+	workDir, _ := os.Getwd()
+	const stagePath = "1_dev"
+	stageDir := filepath.Join(gitContextDir(), stagePath)
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := testMirrorBlock("## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)")
+	if err := os.WriteFile(filepath.Join(stageDir, "CLAUDE.md"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "7_Support.conv.json"), []byte(`{"title":"Support","obj_id":7}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idxPath := filepath.Join(workDir, filepath.FromSlash(processIndexRelPath))
+
+	if !copyStageCLAUDEMD(gitContextDir(), stagePath, false) {
+		t.Fatal("copyStageCLAUDEMD reported failure")
+	}
+	if data, err := os.ReadFile(idxPath); err != nil || !strings.Contains(string(data), "Support") {
+		t.Fatalf("a missing index file must be written: %v %q", err, data)
+	}
+
+	if err := os.WriteFile(idxPath, []byte("sentinel"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	copyStageCLAUDEMD(gitContextDir(), stagePath, false)
+	if data, _ := os.ReadFile(idxPath); string(data) != "sentinel" {
+		t.Errorf("an existing index file was rebuilt before the pull: %q", data)
+	}
+	// After the download (and on push) it is rebuilt.
+	copyStageCLAUDEMD(gitContextDir(), stagePath, true)
+	if data, _ := os.ReadFile(idxPath); !strings.Contains(string(data), "Support") {
+		t.Errorf("the post-pull rebuild must refresh the index file: %q", data)
+	}
+}
+
+// The real staleness case: with a stage path resolved, a push or the post-pull
+// call must rebuild an index file that already exists.
+func TestMirrorModeRegenerateRebuildsExistingIndexFile(t *testing.T) {
+	setFolderProcessIndex(t, "file")
+	workDir, _ := os.Getwd()
+	ctx := context.Background()
+	setupMirrorLikeContext(t, "1_dev", testMirrorBlock("## Stage 1_dev process index\n\n- bot  `x.conv.json`  (id 9)"))
+
+	idxPath := filepath.Join(workDir, filepath.FromSlash(processIndexRelPath))
+	regenerateLocalCLAUDEMDIfNeeded(ctx)
+	if err := os.WriteFile(filepath.Join(workDir, "8_Billing.conv.json"), []byte(`{"title":"Billing","obj_id":8}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	regenerateLocalCLAUDEMDIfNeeded(ctx) // push or post-pull
+	if data, _ := os.ReadFile(idxPath); !strings.Contains(string(data), "Billing") {
+		t.Errorf("index file is stale after a push:\n%s", data)
 	}
 }

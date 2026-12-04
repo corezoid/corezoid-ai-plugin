@@ -428,7 +428,7 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 - All fields are scanned for tokens, API keys, JWTs, and long hex secrets before transmission — any matches are replaced with `[REDACTED]`.
 - To disable feedback entirely (e.g. in corporate environments), set `COREZOID_FEEDBACK_DISABLED=1`.
 
-**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). Choose per folder with the `set-process-index` action of `cz-git-context` (ask the assistant: "set the process index to file"). It saves `process_index` on the current folder's entry in `~/.corezoid/config.json` under the config lock, and applies it at once:
+**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). Choose per folder with the `set-process-index` action of `cz-git-context` (ask the assistant: "set the process index to file"). It saves `process_index` on the current folder's entry in `~/.corezoid/config.json` under the config lock (the folder must have logged in; the action refuses otherwise) and re-applies it to `CLAUDE.md` at once when there is a git context with a resolved stage. Otherwise it says so and the setting applies on the next `pull-folder`:
 
 | Mode | Effect |
 |---|---|
@@ -436,7 +436,7 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 | `file` | Index in `.corezoid/process-index.md` (not auto-loaded, and git-ignored by a `.gitignore` inside `.corezoid/`); `CLAUDE.md` gets a one-line pointer |
 | `off` | Developer Notes only, no index |
 
-It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push. Call the action without `mode` to see the current one. A folder without the field uses `inline`.
+It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push. Call the action without `mode` to see the current one. A folder without the field uses `inline`. An unrecognised value in the config file is logged and treated as `inline`. With a git mirror, the plugin removes the bot's index section (from its heading to the next `## ` heading) and logs a warning if it can't find one.
 
 **Telemetry environment variables:**
 
