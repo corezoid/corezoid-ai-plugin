@@ -205,14 +205,14 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "lint-process",
-		Description: "Check a local process file without calling the server (pull-process first; pass process_path or process_id). Findings that block push-process include an invalid or old-format graph, schema errors, logics without a default go, semaphors under 30 s, finals that skip api_rpc_reply while other paths reply, literal non-string values in api_rpc_reply res_data/extra, incomplete params or Call Process extra/extra_type, self-referencing api_copy/api_rpc, and active Stub Mode on production-like stages. Advisory: orphaned, no-op or passthrough nodes, unused set_params, shared error clusters, git_call limits (see the corezoid-gitcall skill). Each finding explains itself; push-process runs this first.",
+		Description: "Check a local process file without calling the server (pull-process first; pass process_path — not file_path — or process_id). Findings that block push-process include an invalid or old-format graph, schema errors, logics without a default go, semaphors under 30 s, finals that skip api_rpc_reply while other paths reply, literal non-string values in api_rpc_reply res_data/extra, incomplete params or Call Process extra/extra_type, self-referencing api_copy/api_rpc, and active Stub Mode on production-like stages. Advisory: orphaned, no-op or passthrough nodes, unused set_params, shared error clusters, git_call limits (see the corezoid-gitcall skill). Each finding explains itself; push-process runs this first.",
 		Annotations: toolHints(hintReadOnly, hintSafe, hintIdempotent, hintLocal),
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"process_path": map[string]interface{}{
 					"type":        "string",
-					"description": "Path to the local .conv.json, relative to the project root (not to a previously opened file) or absolute inside it. Give this or process_id.",
+					"description": "Path to the local .conv.json, relative to the project root (not to a previously opened file) or absolute inside it, e.g. {\"process_path\": \"Project/Stage/123_Order.conv.json\"}. The argument is process_path (file_path is accepted as an alias). Give this or process_id.",
 				},
 				"process_id": map[string]interface{}{
 					"type":        "integer",
@@ -408,7 +408,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "deploy-stage",
-		Description: "Deploy (promote) one stage's processes onto another within a Corezoid project — e.g. develop → production. Wraps the admin obj_scheme compare+merge behind the UI's \"Deploy\" button (/api/2/compare, /api/2/merge). DESTRUCTIVE, and irreversible on an immutable target. SAFETY: apply=false (default) is a dry-run showing only the diff and any conflicts — nothing is deployed. To deploy you MUST first get the user's explicit confirmation of the exact source→target, then call with apply=true AND confirm=\"<source_stage_id>-><target_stage_id>\". Never deploy without the user confirming. The merge is asynchronous; this tool waits for it to finish over the progress WebSocket.",
+		Description: "Deploy (promote) one stage's processes onto another within a Corezoid project — e.g. develop → production. Wraps the admin obj_scheme compare+merge behind the UI's \"Deploy\" button (/api/2/compare, /api/2/merge). DESTRUCTIVE, and irreversible on an immutable target. SAFETY: apply=false (default) is a dry-run showing only the diff and any conflicts — nothing is deployed. To deploy you MUST first get the user's explicit confirmation of the exact source→target, then call with apply=true AND confirm=\"<source_stage_id>-><target_stage_id>\". Never deploy without the user confirming. The merge is asynchronous; this tool waits for it to finish over the progress WebSocket. The source can instead be a scheme file from another installation: upload it with cz-structure upload-scheme and pass the returned source_scheme_id (confirm is then \"scheme:<scheme_id>-><target_stage_id>\").",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -419,7 +419,11 @@ var coreToolDefs = []mcpTool{
 				},
 				"source_stage_id": map[string]interface{}{
 					"type":        "integer",
-					"description": "Stage to deploy FROM (the source of truth, e.g. develop).",
+					"description": "Stage to deploy FROM (the source of truth, e.g. develop). Omit when source_scheme_id is given.",
+				},
+				"source_scheme_id": map[string]interface{}{
+					"type":        "string",
+					"description": "Instead of source_stage_id: the scheme_id returned by cz-structure upload-scheme — merges an exported file (e.g. from another installation) into the target stage.",
 				},
 				"target_stage_id": map[string]interface{}{
 					"type":        "integer",
@@ -435,10 +439,10 @@ var coreToolDefs = []mcpTool{
 				},
 				"confirm": map[string]interface{}{
 					"type":        "string",
-					"description": "Required when apply=true: must equal \"<source_stage_id>-><target_stage_id>\" (e.g. \"684083->684082\"). Guards against accidental and wrong-stage deploys.",
+					"description": "Required when apply=true: must equal \"<source_stage_id>-><target_stage_id>\" (e.g. \"684083->684082\"), or \"scheme:<source_scheme_id>-><target_stage_id>\" for a merge from file. Guards against accidental and wrong-stage deploys.",
 				},
 			},
-			"required": []string{"project_id", "source_stage_id", "target_stage_id", "company_id"},
+			"required": []string{"project_id", "target_stage_id", "company_id"},
 		},
 	},
 	{

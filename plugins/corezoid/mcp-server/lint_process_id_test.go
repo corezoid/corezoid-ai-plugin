@@ -60,3 +60,32 @@ func TestHandleLintProcess_AcceptsProcessID(t *testing.T) {
 		t.Fatalf("both args must be rejected, got (isErr=%v): %s", isErr, out)
 	}
 }
+
+// Models carried the generic file_path (or path) name from file tools into
+// lint-process and lost a call to the unknown-argument error (#297). Both must
+// now resolve to process_path; conflicting values must still be rejected.
+func TestHandleLintProcess_AcceptsFilePathAlias(t *testing.T) {
+	resetGlobals(t)
+	sample, err := os.ReadFile(filepath.Join("samples", "valid_process.json"))
+	if err != nil {
+		t.Skip("valid_process.json not found")
+	}
+	chdirTemp(t, t.TempDir())
+	if err := os.WriteFile("4242_Order flow.conv.json", sample, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, alias := range []string{"file_path", "path"} {
+		t.Run(alias, func(t *testing.T) {
+			out, isErr := handleToolCall(context.Background(), "lint-process", map[string]interface{}{alias: "4242_Order flow.conv.json"})
+			if isErr {
+				t.Fatalf("%s must be accepted as process_path, got: %s", alias, out)
+			}
+		})
+	}
+
+	out, isErr := handleToolCall(context.Background(), "lint-process", map[string]interface{}{"file_path": "a.conv.json", "process_path": "b.conv.json"})
+	if !isErr || !strings.Contains(out, "different values") {
+		t.Fatalf("conflicting file_path/process_path must be rejected, got (isErr=%v): %s", isErr, out)
+	}
+}
