@@ -198,6 +198,42 @@ func TestModifyVariable_ObjIDNameMismatch(t *testing.T) {
 	}
 }
 
+// Issue #299: the model lists variables, then addresses one by obj_id only.
+func TestModifyVariable_ByObjIDOnly(t *testing.T) {
+	m := &envVarMock{vars: stdVars()}
+	res, isErr := callVarTool(t, m, "modify-variable", map[string]interface{}{"obj_id": 11, "value": "https://new.example.com"})
+	if isErr {
+		t.Fatalf("obj_id alone must identify the variable, got error: %s", res)
+	}
+	if !strings.Contains(res, "@api-url") || !strings.Contains(res, `confirm="api-url#11"`) {
+		t.Errorf("expected dry-run for @api-url#11, got: %s", res)
+	}
+}
+
+func TestDeleteVariable_ByObjIDOnly(t *testing.T) {
+	m := &envVarMock{vars: stdVars()}
+	res, isErr := callVarTool(t, m, "delete-variable", map[string]interface{}{"obj_id": 22})
+	if isErr || !strings.Contains(res, "stripe-key#22") {
+		t.Fatalf("obj_id alone must identify the variable, got isErr=%v: %s", isErr, res)
+	}
+}
+
+func TestModifyVariable_ByObjIDOnly_NotFound(t *testing.T) {
+	m := &envVarMock{vars: stdVars()}
+	res, isErr := callVarTool(t, m, "modify-variable", map[string]interface{}{"obj_id": 99, "value": "x"})
+	if !isErr || !strings.Contains(res, "obj_id 99") || strings.Contains(res, "'@'") {
+		t.Fatalf("expected clean obj_id not-found error, got isErr=%v: %s", isErr, res)
+	}
+}
+
+func TestModifyVariable_NoIdentifier(t *testing.T) {
+	m := &envVarMock{vars: stdVars()}
+	res, isErr := callVarTool(t, m, "modify-variable", map[string]interface{}{"value": "x"})
+	if !isErr || !strings.Contains(res, "name") || !strings.Contains(res, "obj_id") {
+		t.Fatalf("expected error naming both identifiers, got isErr=%v: %s", isErr, res)
+	}
+}
+
 // ---- modify-variable gate -------------------------------------------------------
 
 func TestModifyVariable_NothingToChange(t *testing.T) {

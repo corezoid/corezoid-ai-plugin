@@ -1186,11 +1186,11 @@ var collapsedToolRegistry = []mcpTool{
 			"properties": map[string]interface{}{
 				"name": map[string]interface{}{
 					"type":        "string",
-					"description": "Current short_name of the variable (as used in {{env_var[@name]}}).",
+					"description": "Current short_name of the variable (as used in {{env_var[@name]}}). Identify the variable by name OR obj_id — at least one is required.",
 				},
 				"obj_id": map[string]interface{}{
 					"type":        "integer",
-					"description": "Optional numeric variable ID (from list-variables). If given together with name, both must refer to the same variable.",
+					"description": "Numeric variable ID (from list-variables) — enough on its own to identify the variable. If given together with name, both must refer to the same variable.",
 				},
 				"new_name": map[string]interface{}{
 					"type":        "string",
@@ -1218,7 +1218,7 @@ var collapsedToolRegistry = []mcpTool{
 					"description": "Required when apply=true: must equal \"<short_name>#<obj_id>\" of the CURRENT variable (e.g. \"payment-api-url#2192\"). Guards against accidental and wrong-variable modifications.",
 				},
 			},
-			"required": []string{"name"},
+			"required": []string{},
 		},
 	},
 	{
@@ -1230,11 +1230,11 @@ var collapsedToolRegistry = []mcpTool{
 			"properties": map[string]interface{}{
 				"name": map[string]interface{}{
 					"type":        "string",
-					"description": "short_name of the variable to delete.",
+					"description": "short_name of the variable to delete. Identify the variable by name OR obj_id — at least one is required.",
 				},
 				"obj_id": map[string]interface{}{
 					"type":        "integer",
-					"description": "Optional numeric variable ID (from list-variables). If given together with name, both must match.",
+					"description": "Numeric variable ID (from list-variables) — enough on its own to identify the variable. If given together with name, both must match.",
 				},
 				"apply": map[string]interface{}{
 					"type":        "boolean",
@@ -1245,7 +1245,7 @@ var collapsedToolRegistry = []mcpTool{
 					"description": "Required when apply=true: must equal \"<short_name>#<obj_id>\" (e.g. \"stripe-key#2192\"). Guards against accidental and wrong-variable deletion.",
 				},
 			},
-			"required": []string{"name"},
+			"required": []string{},
 		},
 	},
 	// ---- cz-snapshots ----
