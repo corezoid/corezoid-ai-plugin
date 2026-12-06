@@ -1389,6 +1389,35 @@ var collapsedToolRegistry = []mcpTool{
 		},
 	},
 	{
+		Name:        "get-local-settings",
+		Description: "Read this project folder's plugin settings, kept on its entry in ~/.corezoid/config.json: process_index (how CLAUDE.md lists processes) and ws_url (Git Call build socket), each with its default and whether set-local-setting may change it. Never returns credentials or other fields of the entry.",
+		Annotations: toolHints(hintReadOnly, hintSafe, hintIdempotent, hintLocal),
+		InputSchema: map[string]interface{}{
+			"type":       "object",
+			"properties": map[string]interface{}{},
+		},
+	},
+	{
+		Name:        "set-local-setting",
+		Description: "Change one plugin setting of this project folder, saved on its entry in ~/.corezoid/config.json under the config lock; the folder must have logged in. process_index: how pull-folder / push-process list the stage's processes in the auto-loaded CLAUDE.md. inline (default): full index. file: index in .corezoid/process-index.md (git-ignored), CLAUDE.md keeps a one-line pointer. off: no index, Developer Notes only. Applied at once when the reply says CLAUDE.md updated. ws_url is read-only here: it is sent the access token, so only the user sets it. Never open or edit ~/.corezoid/config.json instead: it holds credentials.",
+		Annotations: toolHints(hintMutates, hintSafe, hintIdempotent, hintLocal),
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"key": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"process_index"},
+					"description": "Setting to change. Only writable keys are listed; get-local-settings shows all of them.",
+				},
+				"value": map[string]interface{}{
+					"type":        "string",
+					"description": "New value. process_index: inline | file | off.",
+				},
+			},
+			"required": []string{"key", "value"},
+		},
+	},
+	{
 		Name:        "git-push-context",
 		Description: "Commit and push local _ext/ changes to the Corezoid git mirror. Requires api_login and api_secret in the current Folder in ~/.corezoid/config.json. Returns a warning (not an error) if nothing changed.",
 		Annotations: toolHints(hintMutates, hintSafe, hintNonIdempotent, hintOpenWorld),

@@ -113,6 +113,10 @@ lint-process(process_path="./folder/12345_MyProcess.conv.json")
 pull-process(process_id=12345678)
 ```
 
+### Process index in CLAUDE.md
+
+`pull-folder` and `push-process` list every process of the stage in the project's `CLAUDE.md`, which loads into every session (about 55k tokens on 1,700 processes). Only when the user asks to stop or shrink it, call `cz-git-context` with action `set-local-setting`, `key` `process_index` and `value` `file` (index goes to `.corezoid/process-index.md`, git-ignored, not auto-loaded) or `off` (no index); `inline` is the default. The setting is saved per folder (the folder must have logged in) and applied at once when the reply says `CLAUDE.md updated`; otherwise it applies on the next `pull-folder`. `get-local-settings` shows the current value. Never open or edit `~/.corezoid/config.json` for this: it holds credentials.
+
 ## Specialized Skills
 
 For domain-specific workflows use the specialized skills:

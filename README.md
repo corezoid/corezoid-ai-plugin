@@ -418,6 +418,8 @@ The workspace git mirror in `.git-context/`.
 | `read-context-file` | Read a file from `.git-context/` |
 | `update-context-file` | Write or append to a file inside `_ext/` |
 | `git-push-context` | Commit and push `_ext/` changes to the git mirror |
+| `get-local-settings` | Show this folder's plugin settings (`process_index`, `ws_url`) with their defaults; never credentials |
+| `set-local-setting` | Change one writable folder setting; today `process_index` (`inline`, `file` or `off`) |
 
 ## Feedback
 
@@ -428,6 +430,18 @@ When the plugin does something unexpected, the `corezoid-feedback` skill guides 
 - Feedback is sent **only after your explicit confirmation**. Nothing is sent automatically.
 - All fields are scanned for tokens, API keys, JWTs, and long hex secrets before transmission — any matches are replaced with `[REDACTED]`.
 - To disable feedback entirely (e.g. in corporate environments), set `COREZOID_FEEDBACK_DISABLED=1`.
+
+**Process index in `CLAUDE.md`:** `pull-folder` / `push-process` write a line per process into the workspace-root `CLAUDE.md`, which Claude Code loads into every session (~55k tokens on a 1,700-process stage). Choose per folder with the `set-local-setting` action of `cz-git-context`, key `process_index` (ask the assistant: "set the process index to file"). It saves the value on the current folder's entry in `~/.corezoid/config.json` under the config lock (the folder must have logged in; the action refuses otherwise) and re-applies it to `CLAUDE.md` at once when there is a git context with a resolved stage. Otherwise it says so and the setting applies on the next `pull-folder`:
+
+| Mode | Effect |
+|---|---|
+| `inline` | Index inside `CLAUDE.md` (default) |
+| `file` | Index in `.corezoid/process-index.md` (not auto-loaded, and git-ignored by a `.gitignore` inside `.corezoid/`); `CLAUDE.md` gets a one-line pointer |
+| `off` | Developer Notes only, no index |
+
+It applies to the local-only mode and to the copy of the mirror bot's `CLAUDE.md`; with a git mirror the index file is rebuilt from your local `.conv.json` files after each pull and push. `get-local-settings` shows the current value. A folder without the field uses `inline`. An unrecognised value in the config file is logged and treated as `inline`. With a git mirror, the plugin removes the bot's index section (from its heading to the next `## ` heading) and logs a warning if it can't find one.
+
+**Local settings:** `get-local-settings` and `set-local-setting` (`cz-git-context`) read and change per-folder plugin settings on the folder's entry in `~/.corezoid/config.json`, so the assistant never opens that file — it also holds your credentials. Only keys from a fixed list are reachable, and no other field of the entry is read back or written. `process_index` is writable. `ws_url` is shown but read-only there: the Git Call build WebSocket is sent your access token, so only you set it, by hand in the config file or with `COREZOID_WS_URL`.
 
 **Telemetry environment variables:**
 
@@ -466,7 +480,8 @@ Claude Code / Codex
         │                 create-api-key, modify-api-key, delete-api-key, list-api-keys,
         │                 find-principal, invite-user
         ├── Git context   git-pull-context, git-push-context,
-        │                 read-context-file, update-context-file
+        │                 read-context-file, update-context-file,
+        │                 get-local-settings, set-local-setting
         └── Feedback      send-feedback
 ```
 

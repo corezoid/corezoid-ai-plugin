@@ -41,7 +41,7 @@ func resolveAndSaveStagePath() string {
 	syncGlobalsFromCurrent()
 	logger.Info("git-pull-context: stage path resolved → %s", stagePath)
 
-	copyStageCLAUDEMD(gitContextDir(), stagePath)
+	copyStageCLAUDEMD(gitContextDir(), stagePath, false)
 	return stagePath
 }
 
@@ -50,8 +50,14 @@ func resolveAndSaveStagePath() string {
 // The mirror content is merged into the root file via injectMirrorBlock
 // (the mirror-generated file carries its own corezoid-mirror markers), so
 // any content a developer added to the root CLAUDE.md outside those markers
-// survives instead of being clobbered by a blind overwrite.
-func copyStageCLAUDEMD(contextDir, stagePath string) {
+// survives instead of being clobbered by a blind overwrite. It reports whether
+// the root CLAUDE.md was written. rebuildIndexFile says whether an existing
+// process-index file is rebuilt now (after a pull or on a push) or left alone
+// (the call before pull-folder downloads).
+func copyStageCLAUDEMD(contextDir, stagePath string, rebuildIndexFile bool) bool {
+	claudeMDMu.Lock()
+	defer claudeMDMu.Unlock()
+
 	src := filepath.Join(contextDir, filepath.FromSlash(stagePath), "CLAUDE.md")
 	data, err := os.ReadFile(src)
 	if err != nil {
@@ -60,7 +66,7 @@ func copyStageCLAUDEMD(contextDir, stagePath string) {
 		} else {
 			logger.Warn("git-pull-context: could not read stage CLAUDE.md: %v", err)
 		}
-		return
+		return false
 	}
 
 	dst := filepath.Join(gitContextDir(), "..", "CLAUDE.md") // = cwd/CLAUDE.md
@@ -70,13 +76,36 @@ func copyStageCLAUDEMD(contextDir, stagePath string) {
 	if existingData, readErr := os.ReadFile(dst); readErr == nil {
 		existing = string(existingData)
 	}
-	merged := injectMirrorBlock(existing, string(data))
+	block := string(data)
+	mode := processIndexMode()
+	if mode != processIndexInline {
+		// The mirror bot always appends the full process index; drop it unless
+		// the index is wanted inline (the default). See processIndexMode.
+		var stripped bool
+		block, stripped = stripProcessIndex(block)
+		if !stripped {
+			logger.Warn("git-pull-context: process_index is %s but no process-index section was found in the mirror CLAUDE.md; left as is", mode)
+		}
+		if mode == processIndexFile {
+			block = addProcessIndexPointer(block)
+		}
+	}
+	merged := injectMirrorBlock(existing, block)
 
-	if err := os.WriteFile(dst, []byte(merged), 0644); err != nil {
+	if err := writeRootCLAUDEMD(dst, []byte(merged)); err != nil {
 		logger.Warn("git-pull-context: could not write CLAUDE.md to project root: %v", err)
-		return
+		return false
+	}
+	// resolveAndSaveStagePath calls this before pull-folder downloads anything
+	// (rebuildIndexFile false): rescanning the old files then would be thrown
+	// away by the rebuild after the download, so an index file that already
+	// exists is left for it. A missing one is written, other modes clean up.
+	root := filepath.Dir(dst)
+	if _, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(processIndexRelPath))); rebuildIndexFile || mode != processIndexFile || statErr != nil {
+		refreshProcessIndexFile(mode, root)
 	}
 	logger.Info("git-pull-context: CLAUDE.md copied to project root (%d bytes)", len(merged))
+	return true
 }
 
 // resolveGitURL returns the current Folder's git_url, deriving it from
@@ -159,22 +188,35 @@ func ensureGitContext(ctx context.Context) bool {
 
 // regenerateLocalCLAUDEMDIfNeeded regenerates CLAUDE.md from local .conv.json
 // files when running in offline / local mode. Called after pull-folder so the
-// process list is fresh. No-op in online mode (mirror CLAUDE.md is authoritative).
-func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) {
+// process list is fresh. In online mode the mirror CLAUDE.md is authoritative and
+// only the process-index file is refreshed.
+func regenerateLocalCLAUDEMDIfNeeded(ctx context.Context) bool {
 	contextDir := gitContextDir()
 	if _, err := os.Stat(filepath.Join(contextDir, ".git")); err != nil {
-		return // no .git-context at all — git was completely skipped
+		return false // no .git-context at all — git was completely skipped
 	}
 	if !isLocalOnlyContext(ctx, contextDir) {
-		return // online mode — copyStageCLAUDEMD already handled it
+		// Online mode: the mirror bot owns CLAUDE.md. Re-apply the folder's
+		// setting to the root copy of it, which also refreshes the index file,
+		// so a push after a change of process_index does not leave the old
+		// index in CLAUDE.md until the next pull-folder.
+		if sp := gitStagePathSnapshot(); sp != "" {
+			return copyStageCLAUDEMD(contextDir, sp, true)
+		}
+		claudeMDMu.Lock()
+		refreshProcessIndexFile(processIndexMode(), filepath.Clean(filepath.Join(contextDir, "..")))
+		claudeMDMu.Unlock()
+		return false
 	}
 	sp := gitStagePathSnapshot()
 	if sp == "" {
-		return
+		return false
 	}
 	if err := generateLocalCLAUDEMD(ctx, sp); err != nil {
 		logger.Warn("git-pull-context: local CLAUDE.md generation failed: %v", err)
+		return false
 	}
+	return true
 }
 
 // handleGitPullContext is the MCP tool handler for "git-pull-context".

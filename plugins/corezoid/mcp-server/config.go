@@ -52,6 +52,10 @@ type Folder struct {
 	// it cannot be derived from CorezoidURL; empty means "derive it". Read at
 	// use time (gitCallWSTarget), so an edit applies without a restart.
 	WSURL string `json:"ws_url,omitempty"`
+	// ProcessIndex selects how pull-folder / push-process write the process
+	// index into the project's CLAUDE.md: "inline" (default), "file" or "off".
+	// Empty means inline. See processIndexMode.
+	ProcessIndex string `json:"process_index,omitempty"`
 }
 
 // Config is the whole ~/.corezoid/config.json.
