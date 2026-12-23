@@ -43,7 +43,7 @@ type verifiedToken struct {
 // tokenVerifier asks the authorization server whether a token is alive.
 // Only hashes of tokens are kept.
 type tokenVerifier struct {
-	url     string // userinfo endpoint of the authorization server
+	url     string // an Account endpoint that answers 401 to a dead token
 	enforce bool   // false: only report the verdict in the access log
 	client  *http.Client
 	now     func() time.Time
@@ -101,7 +101,9 @@ func (v *tokenVerifier) ask(ctx context.Context, token string) tokenVerdict {
 	if err != nil {
 		return tokenUnknown
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	// Account knows its OAuth tokens under the Simulator scheme. With Bearer,
+	// and on /oauth2/userinfo with either scheme, a live token gets 401 too.
+	req.Header.Set("Authorization", "Simulator "+token)
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return tokenUnknown
