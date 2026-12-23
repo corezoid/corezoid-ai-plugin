@@ -17,11 +17,11 @@ func fakeIssuer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		switch {
-		case r.URL.Path != "/oauth2/userinfo":
+		case r.URL.Path != "/face/api/1/workspaces":
 			w.WriteHeader(http.StatusNotFound)
-		case r.Header.Get("Authorization") == "Bearer good":
+		case r.Header.Get("Authorization") == "Simulator good":
 			_, _ = w.Write([]byte(`{}`))
-		case r.Header.Get("Authorization") == "Bearer down":
+		case r.Header.Get("Authorization") == "Simulator down":
 			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			w.WriteHeader(http.StatusUnauthorized)
@@ -33,7 +33,7 @@ func fakeIssuer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 
 func TestTokenVerifierCachesClearAnswersOnly(t *testing.T) {
 	issuer, calls := fakeIssuer(t)
-	v := newTokenVerifier(issuer.URL+"/oauth2/userinfo", true)
+	v := newTokenVerifier(issuer.URL+"/face/api/1/workspaces", true)
 	now := time.Now()
 	v.now = func() time.Time { return now }
 	ask := func(token string, want tokenVerdict, wantCalls int32) {

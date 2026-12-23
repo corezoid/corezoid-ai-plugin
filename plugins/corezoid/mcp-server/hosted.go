@@ -489,7 +489,7 @@ func newHostedHandler(cfg hostedConfig) http.Handler {
 	limiter := newTokenLimiter(cfg.MaxConcurrentPerToken)
 	var verifier *tokenVerifier
 	if cfg.TokenVerify != "" && cfg.AuthServerURL != "" {
-		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/oauth2/userinfo", cfg.TokenVerify == "enforce")
+		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/face/api/1/workspaces", cfg.TokenVerify == "enforce")
 	}
 	mux.HandleFunc(hostedEndpointPath, func(w http.ResponseWriter, r *http.Request) {
 		token := bearerToken(r.Header.Get("Authorization"))
