@@ -20,6 +20,7 @@ type hostedAccess struct {
 	Ms      int64  `json:"ms"`
 	Caller  string `json:"caller,omitempty"`
 	Client  string `json:"client,omitempty"`
+	Token   string `json:"token,omitempty"` // issuer verdict: valid, invalid, unknown
 }
 
 // callerHash is a stable, non-reversible id for a token (12 hex chars).

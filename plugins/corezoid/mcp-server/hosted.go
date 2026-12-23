@@ -394,6 +394,10 @@ type hostedConfig struct {
 	// the issuer minted for another client is refused instead of being passed
 	// through (MCP authorization, RFC 8707). Empty keeps the check off.
 	TokenAudiences []string
+	// TokenVerify (COREZOID_HOSTED_TOKEN_VERIFY) asks AuthServerURL whether the
+	// caller's token is alive: "observe" only logs the verdict, "enforce"
+	// refuses a rejected token with 401. Empty or "off" keeps the check off.
+	TokenVerify string
 }
 
 func loadHostedConfig(addr string) (hostedConfig, error) {
@@ -410,6 +414,13 @@ func loadHostedConfig(addr string) (hostedConfig, error) {
 		if a = strings.TrimSpace(a); a != "" {
 			cfg.TokenAudiences = append(cfg.TokenAudiences, a)
 		}
+	}
+	switch m := strings.ToLower(strings.TrimSpace(os.Getenv("COREZOID_HOSTED_TOKEN_VERIFY"))); m {
+	case "", "off":
+	case "observe", "enforce":
+		cfg.TokenVerify = m
+	default:
+		return cfg, fmt.Errorf("COREZOID_HOSTED_TOKEN_VERIFY must be off, observe or enforce, got %q", m)
 	}
 	if v := strings.TrimSpace(os.Getenv("COREZOID_HOSTED_MAX_CONCURRENT_PER_TOKEN")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -515,6 +526,10 @@ func newHostedHandler(cfg hostedConfig) http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	limiter := newTokenLimiter(cfg.MaxConcurrentPerToken)
+	var verifier *tokenVerifier
+	if cfg.TokenVerify != "" && cfg.AuthServerURL != "" {
+		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/oauth2/userinfo", cfg.TokenVerify == "enforce")
+	}
 	mux.HandleFunc(hostedEndpointPath, func(w http.ResponseWriter, r *http.Request) {
 		token := bearerToken(r.Header.Get("Authorization"))
 		access := &hostedAccess{Status: http.StatusOK}
@@ -545,6 +560,20 @@ func newHostedHandler(cfg hostedConfig) http.Handler {
 			w.Header().Set("Allow", http.MethodPost)
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
+		}
+		if verifier != nil {
+			verdict := verifier.verify(r.Context(), token)
+			access.Token = string(verdict)
+			if verdict == tokenInvalid && verifier.enforce {
+				access.Status = http.StatusUnauthorized
+				challenge := `Bearer error="invalid_token", error_description="token is invalid or expired"`
+				if metaURL != "" {
+					challenge += `, resource_metadata="` + metaURL + `"`
+				}
+				w.Header().Set("WWW-Authenticate", challenge)
+				http.Error(w, "token is invalid or expired", http.StatusUnauthorized)
+				return
+			}
 		}
 		release, ok := limiter.acquire(token)
 		if !ok {
