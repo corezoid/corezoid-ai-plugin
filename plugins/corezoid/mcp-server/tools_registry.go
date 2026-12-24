@@ -122,7 +122,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "push-process",
-		Description: "Validate (lint-process) and deploy a process file to Corezoid. Gates, each reported when it blocks or is waived: (1) Lint: force=true overrides generic findings only, never structural ones (broken links, old-format nodes, self-referencing api_copy/api_rpc): fix those in the design. (2) Server change since pull: re-pull, use merge=true, or pass overwrite_server_change=true after the block report (local edits, server changes, overlap, last author) was shown. If the server state cannot be read, or the process was deleted since the pull, no flag waives it: retry or re-pull. (3) Snapshot before an existing process is overwritten (installations without snapshots skip it, and the result says so): without one the push, overwrite_server_change and adopt_existing need allow_no_snapshot=true, honoured only on a resolved mutable stage that is not production-like; a process in another stage or workspace blocks regardless. Never-deployed processes are exempt. (4) Active Call Process Stub Mode (obj_type:4): a warning on a resolved mutable stage that is not production-like; any other stage needs allow_active_stub_mode=true after explicit confirmation. The root title and description deploy too, so a stale file renames the process. The server regenerates node IDs and rewrites the local file: reference nodes by title and re-read the file after push.",
+		Description: "Validate (lint-process) and deploy a process file to Corezoid. Gates, each reported when it blocks or is waived: (1) Lint: force=true overrides generic findings only, never structural ones (broken links, old-format nodes, self-referencing api_copy/api_rpc): fix those in the design. (2) Server change since pull: re-pull, use merge=true, or pass overwrite_server_change=true after the block report (local edits, server changes, overlap, last author) was shown. If the server state cannot be read, or the process was deleted since the pull, no flag waives it: retry or re-pull. (3) Snapshot: one is attempted before an existing process is overwritten (installations without snapshots skip it, and the result says so). If it fails, or overwrite_server_change/adopt_existing would overwrite live state without one, the push needs allow_no_snapshot=true, honoured only on a resolved mutable stage that is not production-like; a process in another stage or workspace blocks regardless. Never-deployed processes are exempt. (4) Active Call Process Stub Mode (obj_type:4): a warning on a resolved mutable stage that is not production-like; any other stage needs allow_active_stub_mode=true after explicit confirmation. The root title and description deploy too, so a stale file renames the process. The server regenerates node IDs and rewrites the local file: reference nodes by title and re-read the file after push.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -137,15 +137,15 @@ var coreToolDefs = []mcpTool{
 				},
 				"force": map[string]interface{}{
 					"type":        "boolean",
-					"description": "LINT ONLY: deploy despite generic blocking findings. Waives no other gate.",
+					"description": "LINT ONLY: deploy despite generic blocking findings. Waives no other gate: not a server change (overwrite_server_change), Stub Mode (allow_active_stub_mode) or the snapshot (allow_no_snapshot).",
 				},
 				"overwrite_server_change": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Drop a server change made since your pull. It overrides another person's edit: pass it only in reply to the block report that showed what would be lost, never ahead of time or by default.",
+					"description": "Drop a server change made since your pull. It overrides another person's edit: pass it only in reply to the block report that showed what would be lost, never ahead of time or by default. Without a pre-push snapshot it also needs allow_no_snapshot=true.",
 				},
 				"allow_active_stub_mode": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Pass it only after the user confirmed that these temporary mock replies are meant to be deployed.",
+					"description": "Deploy active Call Process Stub Mode (obj_type:4) where gate 4 blocks it. Pass it only after the user confirmed that these temporary mock replies are meant to be deployed.",
 				},
 				"merge": map[string]interface{}{
 					"type":        "boolean",
@@ -157,7 +157,7 @@ var coreToolDefs = []mcpTool{
 				},
 				"adopt_existing": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy a file with no pull baseline over a deployed process, overwriting server state you have not seen. Only when the local file is deliberately authoritative (an import, a restored copy); otherwise pull-process first.",
+					"description": "Deploy a file with no pull baseline over a deployed process, overwriting server state you have not seen. Only when the local file is deliberately authoritative (an import, a restored copy); otherwise pull-process first. Without a pre-push snapshot it also needs allow_no_snapshot=true.",
 				},
 			},
 			"required": []string{"process_path"},
