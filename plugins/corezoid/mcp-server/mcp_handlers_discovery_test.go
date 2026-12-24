@@ -430,3 +430,109 @@ func TestHandleToolCall_ListAliases_ShortNameNotFound(t *testing.T) {
 		t.Errorf("expected not-found message, got %q", result)
 	}
 }
+
+// Issue #288: list-aliases with only a stage (or only a short_name) must not
+// fail on a missing project_id — a stage belongs to exactly one project, so the
+// handler looks it up, and the stage itself defaults to the configured one.
+func listAliasesScopeServer(t *testing.T, captured *[]map[string]interface{}) string {
+	t.Helper()
+	srv, _ := mockAPIServer(t, func(ops []map[string]interface{}) interface{} {
+		op := ops[0]
+		*captured = append(*captured, op)
+		if op["obj"] == "folder" {
+			id, _ := op["obj_id"].(float64)
+			return map[string]interface{}{
+				"request_proc": "ok",
+				"ops": []interface{}{map[string]interface{}{
+					"proc":            "ok",
+					"obj_id":          id,
+					"obj_type":        float64(10),
+					"parent_obj_id":   float64(623461),
+					"parent_obj_type": "project",
+				}},
+			}
+		}
+		return map[string]interface{}{
+			"request_proc": "ok",
+			"ops": []interface{}{map[string]interface{}{
+				"proc": "ok",
+				"list": []interface{}{map[string]interface{}{
+					"obj_id":     float64(153572),
+					"title":      "receiver",
+					"short_name": "receiver",
+					"obj_to_id":  float64(1922026),
+				}},
+			}},
+		}
+	})
+	return srv.URL
+}
+
+func TestHandleToolCall_ListAliases_ProjectDerivedFromStage(t *testing.T) {
+	cases := []struct {
+		name         string
+		args         map[string]interface{}
+		configStage  int
+		wantStageArg float64
+	}{
+		{"stage only", map[string]interface{}{"stage_id": float64(623462)}, 0, 623462},
+		{"short_name only, configured stage", map[string]interface{}{"short_name": "receiver"}, 623470, 623470},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetGlobals(t)
+			var captured []map[string]interface{}
+			setProjectAuth(t, listAliasesScopeServer(t, &captured))
+			stageID = tc.configStage
+
+			result, isErr := handleToolCall(context.Background(), "list-aliases", tc.args)
+			if isErr {
+				t.Fatalf("unexpected error: %s", result)
+			}
+			if !strings.Contains(result, "1922026") {
+				t.Errorf("missing alias target in output: %s", result)
+			}
+			last := captured[len(captured)-1]
+			if last["obj"] != "aliases" {
+				t.Fatalf("last op obj = %v, want aliases", last["obj"])
+			}
+			if got := last["project_id"]; got != float64(623461) {
+				t.Errorf("project_id = %v, want 623461 (parent of the stage)", got)
+			}
+			if got := last["stage_id"]; got != tc.wantStageArg {
+				t.Errorf("stage_id = %v, want %v", got, tc.wantStageArg)
+			}
+			if got := last["company_id"]; got != "i260836082" {
+				t.Errorf("company_id = %v, want login workspace", got)
+			}
+		})
+	}
+}
+
+func TestHandleToolCall_ListAliases_NoStageSingleError(t *testing.T) {
+	resetGlobals(t)
+	srv, _ := mockAPIServer(t, func(ops []map[string]interface{}) interface{} {
+		t.Errorf("no request expected, got %v", ops)
+		return nil
+	})
+	setProjectAuth(t, srv.URL)
+	stageID = 0
+	result, isErr := handleToolCall(context.Background(), "list-aliases", map[string]interface{}{"short_name": "x"})
+	if !isErr || !strings.Contains(result, "stage_id") || strings.Contains(result, "missing required argument: project_id") {
+		t.Errorf("expected one stage_id error (project_id derivable), got isErr=%v %q", isErr, result)
+	}
+}
+
+func TestListAliasesSchema_OnlyNothingRequired(t *testing.T) {
+	for _, tool := range collapsedToolRegistry {
+		if tool.Name != "list-aliases" {
+			continue
+		}
+		schema, _ := tool.InputSchema.(map[string]interface{})
+		if req, _ := schema["required"].([]string); len(req) != 0 {
+			t.Errorf("list-aliases required = %v, want none (stage/project/company all default)", req)
+		}
+		return
+	}
+	t.Fatal("list-aliases not found in collapsedToolRegistry")
+}

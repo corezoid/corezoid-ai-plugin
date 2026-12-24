@@ -349,7 +349,7 @@ Workspaces, projects, stages, folders, and moving objects between them.
 | `list-stages` | List stages in a workspace |
 | `create-stage` | Create a stage in an existing project |
 | `upload-scheme` | Upload an exported `.zip`/`.json` as a merge source for a stage (the API form of "Merge from file", e.g. DEV → PROD across installations); returns `scheme_id` for `deploy-stage` `source_scheme_id` |
-| `list-aliases` | List aliases (short_name → target conv_id) in a project's stage; `short_name` filters to one exact match |
+| `list-aliases` | List aliases (short_name → target conv_id) in a stage; `short_name` filters to one exact match; stage defaults to the configured one, project is derived from the stage |
 | `set-stage-immutable` | Make a stage read-only (immutable) or editable; immutable stages are the only valid deploy targets; requires explicit confirm |
 | `list-folders` | List immediate children of a folder (no disk I/O) |
 | `show-folder` | Show folder metadata (title, kind, parent) |

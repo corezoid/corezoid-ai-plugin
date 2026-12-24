@@ -137,16 +137,14 @@ Call `cz-structure` with action `list-aliases`:
 
 ```
 cz-structure {"action": "list-aliases", "args": {
-  "company_id": "<WORKSPACE_ID>",
-  "project_id": <PROJECT_ID>,
-  "stage_id": <STAGE_ID>,
+  "stage_id": <optional: STAGE_ID>,
   "short_name": "<optional: filter to one exact alias>"
 }}
 ```
 
-`company_id`, `project_id` and `stage_id` identify the project/stage to search — resolve
-them with `list-projects`/`list-stages` (`cz-structure`) when searching a stage other than
-the one currently configured. Pass `short_name` when you already know the alias you need
+Every argument is optional: `stage_id` defaults to the configured stage, `project_id` is
+looked up from the stage, and `company_id` defaults to the login workspace. Pass `stage_id`
+(from `list-stages`) only to search a stage other than the one currently configured. Pass `short_name` when you already know the alias you need
 (e.g. resolving a receiver by name) to get a one-line answer instead of the full table.
 
 **Returned per alias:**
@@ -344,9 +342,9 @@ re-pointed at a new process without invalidating URLs already handed out.
 ## Resolving environment values
 
 `create-alias` resolves `stage_id`/`project_id` automatically from the target process's own
-location — no argument needed. `list-aliases` (`cz-structure`) does not: it takes
-`project_id`/`stage_id`/`company_id` explicitly, because it is meant to look up aliases in
-any stage, not only the one currently configured. For **direct** `/api/2/json` calls (the raw
+location — no argument needed. `list-aliases` (`cz-structure`) defaults to the configured
+stage and derives `project_id` from `stage_id` and `company_id` from the login, so pass
+`stage_id` only to look up aliases in a different stage. For **direct** `/api/2/json` calls (the raw
 workflows above) collect the values from:
 
 | Value | Where to find it |
