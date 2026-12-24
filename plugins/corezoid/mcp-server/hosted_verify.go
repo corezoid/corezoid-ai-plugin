@@ -12,7 +12,9 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -35,6 +37,7 @@ const (
 
 	verifyMaxEntries  = 10000
 	verifyMaxParallel = 16
+	verifyMaxTokenLen = 8 << 10 // longer is no token: refused without asking
 )
 
 type verifiedToken struct {
@@ -82,6 +85,9 @@ func newTokenVerifier(url string, enforce bool) *tokenVerifier {
 }
 
 func (v *tokenVerifier) verify(ctx context.Context, token string) tokenVerdict {
+	if len(token) > verifyMaxTokenLen {
+		return tokenInvalid
+	}
 	key := sha256.Sum256([]byte(token))
 	v.mu.Lock()
 	if hit, ok := v.known[key]; ok && v.now().Before(hit.until) {
@@ -108,14 +114,14 @@ func (v *tokenVerifier) verify(ctx context.Context, token string) tokenVerdict {
 	// Detached from the caller: other requests may wait for this answer, and a
 	// client that hangs up must not look like an unreachable issuer. The
 	// client's timeout still bounds it.
-	verdict, reached := v.ask(context.WithoutCancel(ctx), token)
+	verdict, down := v.ask(context.WithoutCancel(ctx), token)
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	call.verdict = verdict
 	delete(v.asking, key)
 	close(call.done)
-	if !reached {
+	if down {
 		v.pausedUntil = v.now().Add(verifyPause)
 		return verdict
 	}
@@ -133,9 +139,9 @@ func (v *tokenVerifier) verify(ctx context.Context, token string) tokenVerdict {
 	return verdict
 }
 
-// ask puts the question to the issuer; reached is false when no HTTP answer
-// came back.
-func (v *tokenVerifier) ask(ctx context.Context, token string) (verdict tokenVerdict, reached bool) {
+// ask puts the question to the issuer; down reports that the issuer itself is
+// unreachable, as opposed to a request that failed because of this token.
+func (v *tokenVerifier) ask(ctx context.Context, token string) (verdict tokenVerdict, down bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.url, nil)
 	if err != nil {
 		return tokenUnknown, false
@@ -145,16 +151,27 @@ func (v *tokenVerifier) ask(ctx context.Context, token string) (verdict tokenVer
 	req.Header.Set("Authorization", "Simulator "+token)
 	resp, err := v.client.Do(req)
 	if err != nil {
-		return tokenUnknown, false
+		return tokenUnknown, issuerDown(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return tokenValid, true
+		return tokenValid, false
 	case http.StatusUnauthorized:
-		return tokenInvalid, true
+		return tokenInvalid, false
 	default:
-		return tokenUnknown, true
+		return tokenUnknown, false
 	}
+}
+
+// issuerDown reports a timeout or a failed connection. Any other error may be
+// caused by the caller's token, and must not stop the check for everyone.
+func issuerDown(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }

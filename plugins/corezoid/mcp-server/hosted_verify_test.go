@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -117,7 +118,7 @@ func TestTokenVerifierPausesWhenIssuerIsUnreachable(t *testing.T) {
 	v.now = func() time.Time { return now }
 	v.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
-		return nil, errors.New("unreachable")
+		return nil, &net.OpError{Op: "dial", Err: errors.New("refused")}
 	})
 	for _, token := range []string{"a", "a", "b"} {
 		if got := v.verify(context.Background(), token); got != tokenUnknown {
@@ -225,5 +226,50 @@ func TestLoadHostedConfigVerifyNeedsHTTPSIssuer(t *testing.T) {
 		if _, err := loadHostedConfig(":0"); (err == nil) != tc.ok {
 			t.Errorf("%s %s: err = %v", tc.mode, tc.issuer, err)
 		}
+	}
+}
+
+// One caller's odd token must not switch the check off for the others.
+func TestTokenVerifierBadRequestDoesNotPause(t *testing.T) {
+	calls := 0
+	v := newTokenVerifier("https://issuer.example", true)
+	v.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Authorization") == "Simulator odd" {
+			return nil, &net.OpError{Op: "write", Err: errors.New("broken pipe")}
+		}
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+	})
+	for _, tc := range []struct {
+		token string
+		want  tokenVerdict
+		calls int
+	}{
+		{"odd", tokenUnknown, 1},
+		{"odd", tokenUnknown, 1},
+		{"bad", tokenInvalid, 2},
+		{strings.Repeat("x", verifyMaxTokenLen+1), tokenInvalid, 2},
+	} {
+		if got := v.verify(context.Background(), tc.token); got != tc.want || calls != tc.calls {
+			t.Errorf("%.8s: verdict %s after %d calls, want %s after %d", tc.token, got, calls, tc.want, tc.calls)
+		}
+	}
+}
+
+func TestTokenVerifierPausesOnTimeout(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	issuer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+		<-release
+	}))
+	defer issuer.Close()
+	defer close(release)
+	v := newTokenVerifier(issuer.URL, true)
+	v.client.Timeout = 50 * time.Millisecond
+	v.verify(context.Background(), "a")
+	v.verify(context.Background(), "b")
+	if got := calls.Load(); got != 1 {
+		t.Errorf("issuer calls %d, want 1", got)
 	}
 }
