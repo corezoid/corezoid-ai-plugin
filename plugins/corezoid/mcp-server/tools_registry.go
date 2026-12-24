@@ -122,42 +122,42 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "push-process",
-		Description: "Validate (lint-process) and deploy a process file to Corezoid. Gates, each reported when it blocks or is waived: (1) Lint: deploy-breaking findings block, advisory ones do not; force=true overrides generic findings only, never structural ones (broken links, old-format nodes, self-referencing api_copy/api_rpc), which must be fixed in the design. (2) Server change since pull: the report lists local edits, server changes, overlap and the last author; re-pull, use merge=true, or pass overwrite_server_change=true after that report was shown. If the server state cannot be read, or the process was deleted since the pull, the push blocks and no flag waives it: retry or re-pull. (3) Snapshot: one is attempted before an existing process is overwritten (installations without snapshots skip it, and the result says so). If it fails, or overwrite_server_change/adopt_existing would overwrite live state without one, the push needs allow_no_snapshot=true, honoured only on a resolved mutable stage that is not production-like; a process in another stage or workspace blocks regardless. Never-deployed processes are exempt. (4) Active Call Process Stub Mode (obj_type:4): a warning on a resolved mutable stage that is not production-like; immutable, production-like or unresolved stages need allow_active_stub_mode=true after explicit confirmation. The root title and description deploy too, so a stale file renames the process. The server regenerates node IDs and rewrites the local file: reference nodes by title and re-read the file after push.",
+		Description: "Validate (lint-process) and deploy a process file to Corezoid. Gates, each reported when it blocks or is waived: (1) Lint: force=true overrides generic findings only, never structural ones (broken links, old-format nodes, self-referencing api_copy/api_rpc): fix those in the design. (2) Server change since pull: re-pull, use merge=true, or pass overwrite_server_change=true after the block report (local edits, server changes, overlap, last author) was shown. If the server state cannot be read, or the process was deleted since the pull, no flag waives it: retry or re-pull. (3) Snapshot before an existing process is overwritten (installations without snapshots skip it, and the result says so): without one the push, overwrite_server_change and adopt_existing need allow_no_snapshot=true, honoured only on a resolved mutable stage that is not production-like; a process in another stage or workspace blocks regardless. Never-deployed processes are exempt. (4) Active Call Process Stub Mode (obj_type:4): a warning on a resolved mutable stage that is not production-like; any other stage needs allow_active_stub_mode=true after explicit confirmation. The root title and description deploy too, so a stale file renames the process. The server regenerates node IDs and rewrites the local file: reference nodes by title and re-read the file after push.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"process_path": map[string]interface{}{
 					"type":        "string",
-					"description": "Path to the process JSON file, relative to the project root (absolute paths are accepted when they point inside the project).",
+					"description": "Process JSON file, relative to the project root (or absolute inside it).",
 				},
 				"content": map[string]interface{}{
 					"type":        "string",
-					"description": "Process JSON to write before validating and deploying, for hosts whose agent cannot write files. Without process_path it targets the pulled file for its obj_id. Omit to deploy the file on disk.",
+					"description": "Process JSON to write first, for hosts whose agent cannot write files. Without process_path it targets the pulled file for its obj_id. Omit to deploy the file on disk.",
 				},
 				"force": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy despite generic blocking lint findings. LINT ONLY: it does not override a server change (overwrite_server_change), confirm Stub Mode (allow_active_stub_mode), waive the snapshot (allow_no_snapshot), or bypass structural findings. Default false.",
+					"description": "LINT ONLY: deploy despite generic blocking findings. Waives no other gate.",
 				},
 				"overwrite_server_change": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy over a server change made since your pull, dropping it. It overrides another person's edit: pass it only in reply to the block report that showed what would be lost, never ahead of time or by default. Without a pre-push snapshot it also needs allow_no_snapshot=true (never-deployed processes are exempt). Default false.",
+					"description": "Drop a server change made since your pull. It overrides another person's edit: pass it only in reply to the block report that showed what would be lost, never ahead of time or by default.",
 				},
 				"allow_active_stub_mode": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy active Call Process Stub Mode (obj_type:4) to an immutable, production-like or unresolved stage. Pass it only after the user confirmed that these temporary mock replies are meant to be deployed.",
+					"description": "Pass it only after the user confirmed that these temporary mock replies are meant to be deployed.",
 				},
 				"merge": map[string]interface{}{
 					"type":        "boolean",
-					"description": "On a server-change block, write a 3-way merge into the local file for review instead of deploying: the original is kept as <process>.pre-merge, non-conflicting server node and process-field changes are grafted in, and values changed on both sides stay yours and are listed. Default false.",
+					"description": "On a server-change block, write a 3-way merge into the local file for review instead of deploying: non-conflicting server changes are grafted in, values changed on both sides stay yours and are listed, the original is kept as <process>.pre-merge.",
 				},
 				"allow_no_snapshot": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy over an existing process although no pre-push snapshot could be taken (project/stage unresolved, or the snapshot call failed): the overwritten version cannot be restored. Ignored unless the stage resolves as mutable and not production-like. Prefer fixing the workspace config (corezoid-init) or retrying once the API recovers. Default false.",
+					"description": "Overwrite without a snapshot: the old version cannot be restored. Prefer fixing the workspace config (corezoid-init) or retrying once the API recovers.",
 				},
 				"adopt_existing": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Deploy a file with no pull baseline over a process that already has a deployed version, overwriting server state you have not seen. Only when the local file is deliberately authoritative (an import, a restored copy); otherwise pull-process first so real conflicts surface. Not needed for never-deployed processes. Without a pre-push snapshot it also needs allow_no_snapshot=true. Default false.",
+					"description": "Deploy a file with no pull baseline over a deployed process, overwriting server state you have not seen. Only when the local file is deliberately authoritative (an import, a restored copy); otherwise pull-process first.",
 				},
 			},
 			"required": []string{"process_path"},
@@ -223,7 +223,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "clean-process",
-		Description: "Remove nodes with no traffic in the last N days (default 90) from a Corezoid process, saving a reviewable proposal as <ID>_<title>.cleaned.json — NOT a .conv.json, so it never collides with the pulled process; pass that path explicitly to lint-process/push-process to deploy it. Never deploys. Structurally required inactive nodes are kept (escalation chains, unconditional-go and set_param targets), references to removed nodes are redirected to their go-successor, and only delay→final nodes this cleanup rewired are dropped — hand-authored delays stay. Refuses to write if no node shows traffic, if the start node would be lost, or if the result fails validation. Reports counts per step plus any outgoing branch that could not be redirected.",
+		Description: "Remove nodes with no traffic in the last N days (default 90) from a Corezoid process, saving a proposal for review as <ID>_<title>.cleaned.json; pass that path to lint-process/push-process to deploy it. Never deploys. Structurally required inactive nodes are kept (escalation chains, unconditional-go and set_param targets), references to removed nodes are redirected to their go-successor, and only delay→final nodes this cleanup rewired are dropped — hand-authored delays stay. Refuses to write if no node shows traffic, the start node would be lost or the result fails validation. Reports any outgoing branch that could not be redirected.",
 		Annotations: toolHints(hintMutates, hintSafe, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -234,11 +234,11 @@ var coreToolDefs = []mcpTool{
 				},
 				"days": map[string]interface{}{
 					"type":        "integer",
-					"description": "Look-back period in days for node activity statistics. Nodes with no traffic in this window are considered inactive. Default 90.",
+					"description": "Look-back period in days. Default 90.",
 				},
 				"overwrite": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Allow overwriting an existing <ID>_<title>.cleaned.json file. Default false — the tool refuses to overwrite to protect manual edits made to a previously cleaned file.",
+					"description": "Overwrite an existing .cleaned.json; refused by default, to protect manual edits made to it.",
 				},
 			},
 			"required": []string{"process_id"},
@@ -246,7 +246,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "run-task",
-		Description: "Run a task on a deployed process and wait for it to reach a final node. Never deploys, so run access is enough and immutable stages work. Pass exactly one of process_path or process_id. Waits up to wait_sec, also across async nodes (api, api_rpc, db_call, delay). At the deadline the result is still a success: Status in progress, the current node (flagged as slow or stuck unless it is a state, callback, delay or storage node) and TaskRef/TaskID for list-task-history; if the task was never found by then, check list-task-history before re-running. Each data value must have the type of the process param it fills (the \"params\" list of the .conv.json); with process_path, obvious mismatches are converted and reported, and a rejected task lists the expected types. Data over 4 KB is summarised by size and keys: read it with show-task instead of re-running. If the deployed node list cannot be read, the task still runs, the wait is capped at 5 s and the reported data may not be final.",
+		Description: "Run a task on a deployed process and wait for it to reach a final node. Never deploys, so run access is enough and immutable stages work. Pass exactly one of process_path or process_id. Waits up to wait_sec, also across async nodes (api, api_rpc, db_call, delay). At the deadline the result is still a success: Status in progress, the current node and TaskRef/TaskID for list-task-history; if the task was never found by then, check list-task-history before re-running. With process_path, obvious type mismatches in data are converted and reported; a rejected task lists the expected types. Data over 4 KB is summarised by size and keys: read it with show-task instead of re-running. If the deployed node list cannot be read, the task still runs, the wait is capped at 5 s and the reported data may not be final.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld), // runs the process: its side effects are arbitrary
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -341,7 +341,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "pause-process",
-		Description: "Pause one Corezoid process without changing or deploying its graph. CONSEQUENTIAL: Corezoid rejects NEW task creation for a paused process with conveyor_is_not_active — that is admission control, not proof that tasks already running or parked in nodes have stopped; inspect those separately. EXPLICIT-INTENT ONLY: never invoke because a process looks unused, during a review/refactor, or as an inferred safety step — only when the user asks to pause this exact process. SAFETY: apply=false (default) reads live status and returns a dry-run; after showing it and receiving explicit approval, call apply=true with confirm=\"process#<id>:<live_status>->paused\". The live status is re-read on every invocation and the result is post-verified.",
+		Description: "Pause one Corezoid process without changing or deploying its graph. CONSEQUENTIAL: Corezoid rejects NEW task creation for a paused process with conveyor_is_not_active — that is admission control, not proof that tasks already running or parked in nodes have stopped; inspect those separately. EXPLICIT-INTENT ONLY: never invoke because a process looks unused, during a review/refactor, or as an inferred safety step — only when the user asks to pause this exact process. SAFETY: apply=false (default) is a dry-run; after showing it and receiving explicit approval, call apply=true with the confirm token of that dry-run.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -365,7 +365,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "resume-process",
-		Description: "Resume (activate) one paused/debug Corezoid process without changing or deploying its graph. CONSEQUENTIAL: after activation, API clients, schedules, callbacks and other processes may create new tasks immediately. EXPLICIT-INTENT ONLY: never resume automatically after edits, tests, a review or a previous pause — only when the user asks to resume this exact process and accepts incoming traffic. SAFETY: apply=false (default) reads live status and returns a dry-run; after showing it and receiving explicit approval, call apply=true with confirm=\"process#<id>:<live_status>->active\". The live status is re-read on every invocation and the result is post-verified.",
+		Description: "Resume (activate) one paused/debug Corezoid process without changing or deploying its graph. CONSEQUENTIAL: after activation, API clients, schedules, callbacks and other processes may create new tasks immediately. EXPLICIT-INTENT ONLY: never resume automatically after edits, tests, a review or a previous pause — only when the user asks to resume this exact process and accepts incoming traffic. SAFETY: apply=false (default) is a dry-run; after showing it and receiving explicit approval, call apply=true with the confirm token of that dry-run.",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",
@@ -408,7 +408,7 @@ var coreToolDefs = []mcpTool{
 	},
 	{
 		Name:        "deploy-stage",
-		Description: "Deploy (promote) one stage's processes onto another within a Corezoid project — e.g. develop → production. Wraps the admin obj_scheme compare+merge behind the UI's \"Deploy\" button (/api/2/compare, /api/2/merge). DESTRUCTIVE, and irreversible on an immutable target. SAFETY: apply=false (default) is a dry-run showing only the diff and any conflicts — nothing is deployed. To deploy you MUST first get the user's explicit confirmation of the exact source→target, then call with apply=true AND confirm=\"<source_stage_id>-><target_stage_id>\". Never deploy without the user confirming. The merge is asynchronous; this tool waits for it to finish over the progress WebSocket. The source can instead be a scheme file from another installation: upload it with cz-structure upload-scheme and pass the returned source_scheme_id (confirm is then \"scheme:<scheme_id>-><target_stage_id>\").",
+		Description: "Deploy (promote) one stage's processes onto another within a Corezoid project — e.g. develop → production. Same as the UI's \"Deploy\" button. DESTRUCTIVE, and irreversible on an immutable target. SAFETY: apply=false (default) is a dry-run showing only the diff and any conflicts — nothing is deployed. To deploy you MUST first get the user's explicit confirmation of the exact source→target, then call with apply=true AND confirm=\"<source_stage_id>-><target_stage_id>\". It waits for the merge to finish. The source can instead be a scheme file from another installation: upload it with cz-structure upload-scheme and pass the returned source_scheme_id (confirm is then \"scheme:<scheme_id>-><target_stage_id>\").",
 		Annotations: toolHints(hintMutates, hintDestructive, hintNonIdempotent, hintOpenWorld),
 		InputSchema: map[string]interface{}{
 			"type": "object",

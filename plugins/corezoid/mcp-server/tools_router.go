@@ -262,11 +262,11 @@ func (r toolRouter) toolDef() mcpTool {
 				},
 				"args": map[string]interface{}{
 					"type":        "object",
-					"description": "Arguments of the chosen action, as an object. Omit for actions that take none. Unknown keys are rejected, so use help=true when unsure.",
+					"description": "Arguments of the chosen action. Omit for actions that take none. Unknown keys are rejected.",
 				},
 				"help": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Return the action's full argument schema instead of running it. Nothing is executed and no state changes.",
+					"description": "Return the action's full argument schema instead of running it.",
 				},
 			},
 			"required": []string{"action"},
