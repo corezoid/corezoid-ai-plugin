@@ -607,7 +607,15 @@ func (v *Executor) CreateAlias(shortName string, procID, stageID int) (int, erro
 
 // listAliasesByStage returns a map of short_name -> obj_id for all aliases in the given stage.
 func (v *Executor) listAliasesByStage(stage int) (map[string]int, error) {
-	projectID := v.GetProjectIDByStageID(stage)
+	return v.listAliasesInStage(stage, 0)
+}
+
+// listAliasesInStage is listAliasesByStage with a known project; projectID 0
+// resolves it from the stage.
+func (v *Executor) listAliasesInStage(stage, projectID int) (map[string]int, error) {
+	if projectID == 0 {
+		projectID = v.GetProjectIDByStageID(stage)
+	}
 	ops := []map[string]any{
 		{
 			"type":       "list",

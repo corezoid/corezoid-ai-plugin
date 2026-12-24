@@ -109,6 +109,38 @@ func (v *Executor) showTask(ref string) (data map[string]interface{}, err error)
 	return nil, fmt.Errorf("failed to find task: no response from server")
 }
 
+// aliasLookupScope picks the stage (and project) whose aliases a pushed process
+// can call: the stage the process itself lives in, derived from its parent_id.
+// The session stage is only a fallback — a project that keeps copies of the
+// same tree in several stages has the alias in each stage, and checking the
+// session stage instead rejected valid pushes with "alias does not exist".
+// where describes the searched scope for error messages.
+func (v *Executor) aliasLookupScope(jsonContent string) (stage, project int, where string) {
+	parentID := extractParentIDFromJSON(jsonContent)
+	var resolveErr error
+	if parentID != 0 && v.APIUrl != "" {
+		stage, project, resolveErr = resolveStageAndProjectFromFolder(v, parentID)
+		if resolveErr == nil && stage != 0 {
+			where = fmt.Sprintf("stage %d (project %d) — the stage this process belongs to, resolved from its parent_id %d", stage, project, parentID)
+			if v.StageID != 0 && v.StageID != stage {
+				where += fmt.Sprintf("; the session stage %d was not searched", v.StageID)
+			}
+			return stage, project, where
+		}
+	}
+	if v.StageID == 0 {
+		return 0, 0, ""
+	}
+	where = fmt.Sprintf("session stage %d", v.StageID)
+	switch {
+	case resolveErr != nil:
+		where += fmt.Sprintf(" (the process's own stage could not be resolved from parent_id %d: %v)", parentID, resolveErr)
+	case parentID == 0:
+		where += " (the process file has no parent_id, so its own stage is unknown — re-pull it to record parent_id)"
+	}
+	return v.StageID, 0, where
+}
+
 // BeforeValidation validates the process JSON before deployment:
 // checks that task data keys appear in params, detects self-references,
 // and enforces the single-action-logic-per-node rule.
@@ -222,14 +254,19 @@ func (v *Executor) BeforeValidation(jsonContent string, taskData map[string]inte
 			}
 		}
 	}
-	if len(aliasRefs) > 0 && v.StageID != 0 {
-		existingAliases, err := v.listAliasesByStage(v.StageID)
-		if err != nil {
-			return fmt.Errorf("alias validation failed: %v", err)
-		}
-		for _, ref := range aliasRefs {
-			if _, exists := existingAliases[ref.name]; !exists {
-				return fmt.Errorf("node with type %s references alias '@%s' which does not exist", ref.nodeType, ref.name)
+	if len(aliasRefs) > 0 {
+		if stage, project, where := v.aliasLookupScope(jsonContent); stage != 0 {
+			existingAliases, err := v.listAliasesInStage(stage, project)
+			if err != nil {
+				return fmt.Errorf("alias validation failed while listing aliases of %s: %v", where, err)
+			}
+			for _, ref := range aliasRefs {
+				if _, exists := existingAliases[ref.name]; !exists {
+					return fmt.Errorf("node with type %s references alias '@%s' which does not exist in %s. "+
+						"Aliases are stage-scoped and force=true does not bypass this check. "+
+						"Fix: create the alias '@%s' in that stage (create-alias on the called process's file from the same stage), "+
+						"or correct the alias name in the node", ref.nodeType, ref.name, where, ref.name)
+				}
 			}
 		}
 	}
