@@ -1,15 +1,10 @@
 package main
 
-// Token verification for the hosted server (SEC-2123).
-//
-// Without it any string in "Authorization: Bearer …" opens the tool catalogue
-// with HTTP 200, and a wrong token shows up only as an isError tool result,
-// which rate limits and monitoring at the edge do not see.
+// Token verification for the hosted server.
 //
 // The issuer is asked once per token and the answer is cached. Only a clear
 // 401 from the issuer refuses a request. A timeout, a 5xx or any other answer
-// lets it through: the API behind the server checks the token on every call,
-// so an outage of the issuer must not take this server down.
+// lets it through, so an outage of the issuer does not take this server down.
 
 import (
 	"context"
