@@ -38,33 +38,47 @@ func resolveEnvVarTarget(v *Executor, args map[string]interface{}) (stage int, t
 	if stage == 0 {
 		return 0, EnvVar{}, nil, "Error: cannot resolve stage_id — no <id>_<name>.stage.json marker on disk. Run the 'login' tool to pull one."
 	}
-	name, err := strArg(args, "name")
-	if err != nil {
-		return 0, EnvVar{}, nil, "Error: " + err.Error()
+	// The variable is identified by name, by obj_id, or by both (then they
+	// must agree). list-variables shows both, so either is a valid handle.
+	name := ""
+	if _, ok := args["name"]; ok {
+		s, err := strArg(args, "name")
+		if err != nil {
+			return 0, EnvVar{}, nil, "Error: " + err.Error()
+		}
+		name = strings.TrimPrefix(strings.TrimSpace(s), "@")
 	}
-	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
+	objID := 0
+	if _, ok := args["obj_id"]; ok {
+		n, err := intArg(args, "obj_id")
+		if err != nil {
+			return 0, EnvVar{}, nil, "Error: " + err.Error()
+		}
+		objID = n
+	}
+	if name == "" && objID == 0 {
+		return 0, EnvVar{}, nil, "Error: identify the variable with name (its short_name, e.g. \"api-url\") or obj_id (its numeric ID from cz-variables {\"action\":\"list-variables\"}) — at least one is required."
+	}
 
 	all, lerr := v.ListEnvVars(stage)
 	if lerr != nil {
 		return 0, EnvVar{}, nil, fmt.Sprintf("Error listing variables in stage %d: %v", stage, lerr)
 	}
 
-	objID := 0
-	if _, ok := args["obj_id"]; ok {
-		if objID, err = intArg(args, "obj_id"); err != nil {
-			return 0, EnvVar{}, nil, "Error: " + err.Error()
-		}
-	}
 	for _, ev := range all {
 		if (objID != 0 && ev.ObjID == objID) || (objID == 0 && ev.ShortName == name) {
-			if objID != 0 && ev.ShortName != name {
+			if objID != 0 && name != "" && ev.ShortName != name {
 				return 0, EnvVar{}, nil, fmt.Sprintf("Error: obj_id %d is variable '@%s', not '@%s' — name and obj_id disagree. Re-run cz-variables {\"action\":\"list-variables\"} and retry with matching values.", objID, ev.ShortName, name)
 			}
 			return stage, ev, all, ""
 		}
 	}
 	if objID != 0 {
-		return 0, EnvVar{}, nil, fmt.Sprintf("Error: no env variable with obj_id %d in stage %d ('@%s' was given as name — run cz-variables {\"action\":\"list-variables\"} to see current ids).", objID, stage, name)
+		given := ""
+		if name != "" {
+			given = fmt.Sprintf(" ('@%s' was given as name)", name)
+		}
+		return 0, EnvVar{}, nil, fmt.Sprintf("Error: no env variable with obj_id %d in stage %d%s — run cz-variables {\"action\":\"list-variables\"} to see current ids.", objID, stage, given)
 	}
 	return 0, EnvVar{}, nil, envVarNotFoundMsg(name, stage, all)
 }
