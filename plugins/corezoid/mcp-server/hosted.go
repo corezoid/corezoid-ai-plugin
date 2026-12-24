@@ -434,6 +434,13 @@ func loadHostedConfig(addr string) (hostedConfig, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return cfg, fmt.Errorf("COREZOID_HOSTED_API_URL must be an https URL, got %q", cfg.APIURL)
 	}
+	if cfg.TokenVerify != "" {
+		// The caller's token is sent there, so it gets the same rule.
+		u, err := url.Parse(cfg.AuthServerURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return cfg, fmt.Errorf("COREZOID_HOSTED_AUTH_SERVER_URL must be an https URL when COREZOID_HOSTED_TOKEN_VERIFY is on, got %q", cfg.AuthServerURL)
+		}
+	}
 	return cfg, nil
 }
 
@@ -561,6 +568,16 @@ func newHostedHandler(cfg hostedConfig) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		release, ok := limiter.acquire(token)
+		if !ok {
+			access.Status = http.StatusTooManyRequests
+			w.Header().Set("Retry-After", "30")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(httpJSONRPCError(nil, -32000, fmt.Sprintf("too many concurrent requests for this account (limit %d); wait for a running tool call to finish and retry", limiter.max)))
+			return
+		}
+		defer release()
 		if verifier != nil {
 			verdict := verifier.verify(r.Context(), token)
 			access.Token = string(verdict)
@@ -575,16 +592,6 @@ func newHostedHandler(cfg hostedConfig) http.Handler {
 				return
 			}
 		}
-		release, ok := limiter.acquire(token)
-		if !ok {
-			access.Status = http.StatusTooManyRequests
-			w.Header().Set("Retry-After", "30")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusTooManyRequests)
-			_ = json.NewEncoder(w).Encode(httpJSONRPCError(nil, -32000, fmt.Sprintf("too many concurrent requests for this account (limit %d); wait for a running tool call to finish and retry", limiter.max)))
-			return
-		}
-		defer release()
 		hostedHandlePost(w, r, token, access)
 	})
 	return mux

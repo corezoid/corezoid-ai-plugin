@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,7 +34,7 @@ func fakeIssuer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return ts, &calls
 }
 
-func TestTokenVerifierCachesClearAnswersOnly(t *testing.T) {
+func TestTokenVerifierCachesAnswers(t *testing.T) {
 	issuer, calls := fakeIssuer(t)
 	v := newTokenVerifier(issuer.URL+"/face/api/1/workspaces", true)
 	now := time.Now()
@@ -50,8 +53,11 @@ func TestTokenVerifierCachesClearAnswersOnly(t *testing.T) {
 	ask("bad", tokenInvalid, 2)
 	ask("bad", tokenInvalid, 2)
 	ask("down", tokenUnknown, 3)
+	ask("down", tokenUnknown, 3)
+	now = now.Add(verifyUnknownTTL + time.Second)
 	ask("down", tokenUnknown, 4)
-	now = now.Add(verifyInvalidTTL + time.Second)
+	ask("bad", tokenInvalid, 4)
+	now = now.Add(verifyInvalidTTL)
 	ask("good", tokenValid, 4)
 	ask("bad", tokenInvalid, 5)
 	now = now.Add(verifyValidTTL)
@@ -96,6 +102,128 @@ func TestLoadHostedConfigTokenVerify(t *testing.T) {
 		t.Setenv("COREZOID_HOSTED_TOKEN_VERIFY", v)
 		if _, err := loadHostedConfig(":0"); (err == nil) != ok {
 			t.Errorf("%q: err = %v", v, err)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestTokenVerifierPausesWhenIssuerIsUnreachable(t *testing.T) {
+	var calls int
+	v := newTokenVerifier("https://issuer.example", true)
+	now := time.Now()
+	v.now = func() time.Time { return now }
+	v.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, errors.New("unreachable")
+	})
+	for _, token := range []string{"a", "a", "b"} {
+		if got := v.verify(context.Background(), token); got != tokenUnknown {
+			t.Errorf("%s: verdict %s, want unknown", token, got)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("issuer calls %d, want 1 during the pause", calls)
+	}
+	now = now.Add(verifyPause)
+	v.verify(context.Background(), "a")
+	if calls != 2 {
+		t.Errorf("issuer calls %d, want 2 after the pause", calls)
+	}
+}
+
+func TestTokenVerifierClientHangupDoesNotPause(t *testing.T) {
+	issuer, _ := fakeIssuer(t)
+	v := newTokenVerifier(issuer.URL+"/face/api/1/workspaces", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	v.verify(ctx, "good")
+	if got := v.verify(context.Background(), "bad"); got != tokenInvalid {
+		t.Errorf("verdict %s, want invalid", got)
+	}
+}
+
+func TestTokenVerifierSharesAndCapsQuestions(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	v := newTokenVerifier("https://issuer.example", true)
+	v.client.Timeout = 0
+	v.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		<-release
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < verifyMaxParallel; i++ {
+		for j := 0; j < 3; j++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if got := v.verify(context.Background(), fmt.Sprintf("t%d", i)); got != tokenValid {
+					t.Errorf("t%d: verdict %s, want valid", i, got)
+				}
+			}()
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for calls.Load() < verifyMaxParallel && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := v.verify(context.Background(), "extra"); got != tokenUnknown {
+		t.Errorf("over the cap: verdict %s, want unknown", got)
+	}
+	close(release)
+	wg.Wait()
+	if got := calls.Load(); got != verifyMaxParallel {
+		t.Errorf("issuer calls %d, want %d", got, verifyMaxParallel)
+	}
+}
+
+// A request over the per-token limit is refused before the issuer is asked.
+func TestHostedLimiterRunsBeforeTokenVerify(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	issuer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(entered)
+		<-release
+	}))
+	defer issuer.Close()
+	cfg := testHostedCfg
+	cfg.AuthServerURL = issuer.URL
+	cfg.TokenVerify = "enforce"
+	cfg.MaxConcurrentPerToken = 1
+	ts := httptest.NewServer(newHostedHandler(cfg))
+	defer ts.Close()
+	const ping = `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hostedPost(t, ts.URL+"/mcp", "Bearer good", ping)
+	}()
+	<-entered
+	if status, _, _ := hostedPost(t, ts.URL+"/mcp", "Bearer good", ping); status != http.StatusTooManyRequests {
+		t.Errorf("status %d, want 429", status)
+	}
+	close(release)
+	<-done
+}
+
+func TestLoadHostedConfigVerifyNeedsHTTPSIssuer(t *testing.T) {
+	for _, tc := range []struct {
+		mode, issuer string
+		ok           bool
+	}{
+		{"enforce", "https://account.example.com", true},
+		{"enforce", "http://account.example.com", false},
+		{"observe", "account.example.com", false},
+		{"observe", "https://user:pw@account.example.com", false},
+		{"off", "http://account.example.com", true},
+	} {
+		t.Setenv("COREZOID_HOSTED_TOKEN_VERIFY", tc.mode)
+		t.Setenv("COREZOID_HOSTED_AUTH_SERVER_URL", tc.issuer)
+		if _, err := loadHostedConfig(":0"); (err == nil) != tc.ok {
+			t.Errorf("%s %s: err = %v", tc.mode, tc.issuer, err)
 		}
 	}
 }
