@@ -44,6 +44,9 @@ func handleCreateSnapshot(ctx context.Context, args map[string]interface{}) (str
 	}
 
 	result := fmt.Sprintf("Snapshot created: version %d (obj_id=%d) — %q", version, objID, title)
+	if sc.inOtherStage(v) {
+		result += fmt.Sprintf(" in stage %d, where process #%d lives (the session is on stage %d)", sc.stageID, procID, v.StageID)
+	}
 	if sc.notice != "" {
 		result += " " + sc.notice
 	}
@@ -98,6 +101,13 @@ func handleDeleteSnapshot(ctx context.Context, args map[string]interface{}) (str
 		return scopeErr, true
 	}
 
+	// Reading or adding a snapshot in another stage is harmless; deleting one
+	// destroys a rollback point, possibly a production one, so it needs a login
+	// to that stage.
+	if sc.inOtherStage(v) {
+		return fmt.Sprintf("Error: snapshot %d was not deleted: process #%d lives in stage %d, but the session is on stage %d. Deleting a snapshot cannot be undone, so it is only allowed from the process's own stage. If the user confirms the deletion, call login with stage_id=%d, then retry.", objID, procID, sc.stageID, v.StageID, sc.stageID), true
+	}
+
 	if !snapshotsSupported(v, procID, sc.projectID, sc.stageID) {
 		return snapshotUnsupportedMessage, true
 	}
@@ -145,10 +155,16 @@ func handleGetSnapshot(ctx context.Context, args map[string]interface{}) (string
 type snapshotScope struct {
 	projectID int
 	stageID   int
-	// processStage is the stage the server reports for the process when it
-	// differs from the session's stage, else 0.
+	// processStage is the stage the server reports for the process, or 0 when
+	// the process could not be shown.
 	processStage int
 	notice       string
+}
+
+// inOtherStage reports whether the process is known to live in a stage other
+// than the session's.
+func (sc snapshotScope) inOtherStage(v *Executor) bool {
+	return sc.processStage != 0 && sc.processStage != v.StageID
 }
 
 // resolveSnapshotScope picks the project and stage of the process itself
@@ -158,8 +174,12 @@ type snapshotScope struct {
 // made the API refuse with a bare stage-mismatch error. When the process
 // cannot be shown, the session's stage and cached project are used as before.
 func resolveSnapshotScope(v *Executor, procID int) (snapshotScope, string) {
-	if info, err := v.ShowProcessLifecycle(procID); err == nil && info.StageID != 0 && info.StageID != v.StageID {
-		sc := snapshotScope{projectID: info.ProjectID, stageID: info.StageID, processStage: info.StageID}
+	if info, err := v.ShowProcessLifecycle(procID); err == nil {
+		processStage := info.StageID
+		if processStage == 0 || processStage == v.StageID {
+			return sessionSnapshotScope(v, processStage)
+		}
+		sc := snapshotScope{projectID: info.ProjectID, stageID: processStage, processStage: processStage}
 		if sc.projectID == 0 {
 			sc.projectID = v.GetProjectIDByStageID(info.StageID)
 		}
@@ -168,11 +188,17 @@ func resolveSnapshotScope(v *Executor, procID int) (snapshotScope, string) {
 		}
 		return sc, ""
 	}
+	return sessionSnapshotScope(v, 0)
+}
+
+// sessionSnapshotScope is the scope of the current login: its stage and cached
+// project.
+func sessionSnapshotScope(v *Executor, processStage int) (snapshotScope, string) {
 	projectID, notice := resolveAndCacheProjectID(v)
 	if projectID == 0 {
 		return snapshotScope{}, "Error: could not resolve project_id. Ensure stage_id is configured for this folder (run the 'login' tool)."
 	}
-	return snapshotScope{projectID: projectID, stageID: v.StageID, notice: notice}, ""
+	return snapshotScope{projectID: projectID, stageID: v.StageID, processStage: processStage, notice: notice}, ""
 }
 
 // snapshotCallError turns a failed snapshot call into a message that says why
@@ -188,9 +214,11 @@ func snapshotCallError(what string, v *Executor, procID int, sc snapshotScope, e
 		return msg
 	}
 	if sc.processStage != 0 {
-		return msg + fmt.Sprintf("\nHint: process #%d lives in stage %d, but the session is on stage %d; the request was sent with the process's stage and was still refused. Call login with stage_id=%d (the process's stage), then retry.", procID, sc.processStage, v.StageID, sc.processStage)
+		// The request already carried the process's own stage, so a login to it
+		// would send the same request again.
+		return msg + fmt.Sprintf("\nHint: process #%d lives in stage %d and the request was sent with that stage, so logging in to another stage will not help. Check that the current account has access to stage %d.", procID, sc.processStage, sc.processStage)
 	}
-	return msg + fmt.Sprintf("\nHint: the request was sent with the session's stage %d, and the server says the process is not in it. Find the stage that contains process #%d with cz-structure list-stages, call login with stage_id=<that stage>, then retry.", v.StageID, procID)
+	return msg + fmt.Sprintf("\nHint: the request was sent with the session's stage %d, and the stage of process #%d could not be read. If the process lives in another stage, find it with cz-structure list-stages, call login with stage_id=<that stage>, then retry.", v.StageID, procID)
 }
 
 // extractProcessNameFromPath returns the human-readable name from a conv.json filename.
