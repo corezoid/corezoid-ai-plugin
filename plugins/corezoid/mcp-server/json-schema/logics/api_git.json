@@ -26,8 +26,15 @@
       "type": "string",
       "enum": [
         "js",
+        "golang",
         "python",
-        "golang"
+        "php",
+        "java",
+        "clojure",
+        "prolog",
+        "lisp",
+        "rattle",
+        "dockerfile"
       ],
       "description": "Language of the script",
       "default": "js"

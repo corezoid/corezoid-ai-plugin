@@ -37,7 +37,7 @@ The plugin bundles a Go MCP server (`convctl`) with these tools:
 
 - **add-chart**: Add a chart to a Corezoid dashboard. chart_type must be one of: column, pie, funnel, table (action of `cz-dashboards`)
 - **add-to-group**: Add a user (or API key user) to a group (action of `cz-access`)
-- **clean-process**: Remove nodes with no traffic in the last N days (default 90) from a Corezoid process, saving a reviewable proposal as <ID>_<title>.cleaned.json — NOT a .conv.json, so it never collides with the pulled process; pass that path explicitly to lint-process/push-process to deploy it
+- **clean-process**: Remove nodes with no traffic in the last N days (default 90) from a Corezoid process, saving a proposal for review as <ID>_<title>.cleaned.json; pass that path to lint-process/push-process to deploy it
 - **create-alias**: Create a short alias for a Corezoid process
 - **create-api-key**: Create a new API key in the workspace (action of `cz-access`)
 - **create-communications-orchestrator**: Create a Communications Orchestrator: a multi-platform robot handling Telegram, Facebook Messenger, Viber and Apple Messages for Business
@@ -47,6 +47,7 @@ The plugin bundles a Go MCP server (`convctl`) with these tools:
 - **create-process**: Create a new empty process (conv_type "process") inside a Corezoid folder
 - **create-project**: Create a new Corezoid project (with optional stages) inside a workspace (action of `cz-structure`)
 - **create-snapshot**: Snapshot a process's current server state as a manual checkpoint before experiments. push-process already auto-snapshots existing processes (action of `cz-snapshots`)
+- **create-stage**: Create a stage (environment) in an EXISTING Corezoid project. create-project can add stages only together with a new project (action of `cz-structure`)
 - **create-state-diagram**: Create a new empty state diagram (conv_type "state") inside a Corezoid folder
 - **create-variable**: Create an environment variable in the current Corezoid stage (action of `cz-variables`)
 - **cz-access**: Router tool: call it as {"action": "<action>", "args": {…}}
@@ -68,13 +69,14 @@ The plugin bundles a Go MCP server (`convctl`) with these tools:
 - **find-principal**: Search users, groups or API keys in the workspace by substring (action of `cz-access`)
 - **get-chart**: Get a single chart with its series data (action of `cz-dashboards`)
 - **get-dashboard**: Get a Corezoid dashboard with its charts and series (action of `cz-dashboards`)
+- **get-local-settings**: Read this project folder's plugin settings, kept on its entry in ~/.corezoid/config.json: process_index (how CLAUDE.md lists processes) and ws_url (Git Call build socket), each with its default and whether set-local-setting may change it (action of `cz-git-context`)
 - **get-node-stat**: Return time-series statistics (in/out counts) for a node over a time range — the last 24 hours unless start/end are given. node_id is the ID shown in the Corezoid UI archive URL (/diagram/{node_id}/archive). ops[0]['data'] contains [{"date":"YYYY-MM-DD","in":N,"out":M}] for non-zero buckets. ops[0]['title'] is the node title (action of `cz-tasks`)
 - **get-snapshot**: Get one snapshot's node list, as it existed at snapshot time, for diffing against the current process (action of `cz-snapshots`)
 - **git-pull-context**: Clone or pull the Corezoid git mirror for the current workspace into .git-context/. Requires git_url, api_login, and api_secret to be set in the current Folder in ~/.corezoid/config.json (action of `cz-git-context`)
 - **git-push-context**: Commit and push local _ext/ changes to the Corezoid git mirror (action of `cz-git-context`)
 - **invite-user**: Invite an external email to the workspace AND share a process/folder/stage/project with them in one call (action of `cz-access`)
 - **layout-process**: Auto-arrange a process's node coordinates into a clean, readable layout (waterfall for simple trees, layered+error-rail for meshes, aligned table/star grids for region bundles)
-- **lint-process**: Check a local process file without calling the server (pull-process first; pass process_path or process_id)
+- **lint-process**: Check a local process file without calling the server (pull-process first; pass process_path — not file_path — or process_id)
 - **list-aliases**: List the aliases (short_name -> target process) defined in a Corezoid project's stage (action of `cz-structure`)
 - **list-api-keys**: List API keys visible in the current workspace (action of `cz-access`)
 - **list-folders**: List the immediate children of a Corezoid folder (subfolders + processes + state diagrams) (action of `cz-structure`)
@@ -110,6 +112,7 @@ The plugin bundles a Go MCP server (`convctl`) with these tools:
 - **run-task**: Run a task on a deployed process and wait for it to reach a final node
 - **send-feedback**: Submit user feedback about plugin behavior to Corezoid
 - **set-dashboard-layout**: Save chart positions on a dashboard grid (action of `cz-dashboards`)
+- **set-local-setting**: Change one plugin setting of this project folder, saved on its entry in ~/.corezoid/config.json under the config lock; the folder must have logged in. process_index: how pull-folder / push-process list the stage's processes in the auto-loaded CLAUDE.md. inline (default): full index. file: index in .corezoid/process-index.md (git-ignored), CLAUDE.md keeps a one-line pointer. off: no index, Developer Notes only (action of `cz-git-context`)
 - **set-stage-immutable**: Set a stage's immutable (read-only) flag (action of `cz-structure`)
 - **share-object**: Grant or revoke access to a Corezoid object (process/folder/stage/project) for a user, API key, or group (action of `cz-access`)
 - **show-folder**: Show metadata for a single Corezoid folder: title, obj_type (0 normal, 2 project, 3 stage), parent folder ID and parent type (action of `cz-structure`)
@@ -117,6 +120,7 @@ The plugin bundles a Go MCP server (`convctl`) with these tools:
 - **show-project**: Show a Corezoid project's metadata and the stages available to the caller (action of `cz-structure`)
 - **show-task**: Return the current state of a single task — data, obj_id (task_id), node_id and status — resolved by task_id and/or ref (action of `cz-tasks`)
 - **update-context-file**: Write or append to a file inside _ext/ of the git mirror local copy (.git-context/) (action of `cz-git-context`)
+- **upload-scheme**: Upload an exported scheme file (.zip or .json from a Corezoid export/pull, inside the working directory) as a merge source for a target stage — the API form of the UI's "Merge from file", used to move a stage between installations (e.g (action of `cz-structure`)
 
 ## Documentation
 
