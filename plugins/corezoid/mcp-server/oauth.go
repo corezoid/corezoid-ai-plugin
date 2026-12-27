@@ -23,10 +23,12 @@ const (
 	oauthDefaultClientID = "5ec679f5a2710f0da6000005"
 )
 
-// PKCEResult holds the token returned after a successful OAuth2 PKCE flow.
+// PKCEResult holds the tokens the account service issued: after a successful
+// OAuth2 PKCE flow, or for a refresh token (see oauth_refresh.go).
 type PKCEResult struct {
-	AccessToken string
-	ExpiresAt   time.Time
+	AccessToken  string
+	RefreshToken string
+	ExpiresAt    time.Time
 }
 
 func generateVerifier() (string, error) {
@@ -219,27 +221,15 @@ func oauthPKCEFlow(accountURL, clientID string) (*PKCEResult, error) {
 		return nil, fmt.Errorf("token error: %s — %s", errMsg, desc)
 	}
 
-	// Corezoid and Simulator share account.corezoid.com — token field is simulator_token.
-	// Fall back to standard access_token if absent.
-	var accessToken string
-	if t, ok := tokenResp["simulator_token"].(string); ok && t != "" {
-		accessToken = t
-	} else if t, ok := tokenResp["access_token"].(string); ok && t != "" {
-		accessToken = t
-	}
-	if accessToken == "" {
+	res := tokenResult(tokenResp)
+	if res.AccessToken == "" {
 		return nil, fmt.Errorf("no token in OAuth response: %s", string(body))
 	}
 
-	expiry := parseJWTExpiry(accessToken)
-	if err := checkTokenExpiry(expiry, accountURL); err != nil {
+	if err := checkTokenExpiry(res.ExpiresAt, accountURL); err != nil {
 		return nil, err
 	}
-
-	return &PKCEResult{
-		AccessToken: accessToken,
-		ExpiresAt:   expiry,
-	}, nil
+	return res, nil
 }
 
 // checkTokenExpiry returns a descriptive error when a freshly issued token is

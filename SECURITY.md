@@ -15,7 +15,7 @@ All credentials and per-workspace config live in a single user-level file:
 
 | File | Contents | Scope |
 |------|----------|-------|
-| `~/.corezoid/config.json` | `version`, `folders[]` (one entry per working directory). Each folder holds `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `api_login`, `api_secret`, and cached `project_id` / `git_url` / `git_stage_path`. | User — one file, keyed by absolute `root_path`; longest-prefix match against the cwd |
+| `~/.corezoid/config.json` | `version`, `folders[]` (one entry per working directory). Each folder holds `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `refresh_token` (sent only to `account_url`), `api_login`, `api_secret`, and cached `project_id` / `git_url` / `git_stage_path`. | User — one file, keyed by absolute `root_path`; longest-prefix match against the cwd |
 | `~/.corezoid/api-keys/<slug>-<obj_id>.json` | Read-only archive of API keys the user has issued via `create-api-key` (unrelated to the auth used by this MCP server) | User |
 
 **Config file:** written with permissions `0600`; the `~/.corezoid/` directory is created with `0700`. Nothing lives in the project tree — secrets (`access_token`, `api_secret`) never leave the user's home directory.  

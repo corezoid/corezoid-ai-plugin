@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Fix(mcp): the login no longer drops every hour. The account service now issues access tokens that live about an hour, and the plugin ignored the refresh token that comes with them. `login` stores it as `refresh_token` in `~/.corezoid/config.json`, and a token about to expire is renewed before the tool call. An unreachable account service is reported as such instead of asking to log in. Log in once after the update: an earlier login has no refresh token stored.
+- Fix(mcp): `login` with another `account_url` drops the tokens of the previous account service instead of sending them to the new one.
+
 ## [3.15.0]
 
 - Security: Go raised from 1.27.4 to 1.27.5 (`go.mod`, `docs/Troubleshooting.md`) for GO-2026-7052 in `net/http`, which `govulncheck` reports. Release binaries are built with it; the `go run` fallback in `run.sh` now needs Go 1.27.5 or a toolchain download.
