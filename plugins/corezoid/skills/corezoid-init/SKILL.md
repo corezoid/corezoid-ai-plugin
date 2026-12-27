@@ -134,7 +134,7 @@ All credentials and per-workspace auth state live in a user-level file. Stage id
 
 | File | Contents | Notes |
 |------|----------|-------|
-| `~/.corezoid/config.json` | Array of Folders — one per working directory. Each Folder holds auth state: `account_url`, `corezoid_url`, `workspace_id`, `access_token`, `expires_at`, `api_login`, `api_secret`, `git_url`, `git_stage_path`, and a cached `project_id` used as a fallback when the marker's `parent_id` is missing. | Mode `0600`; never in git; secrets never leave the user's home directory. |
+| `~/.corezoid/config.json` | Array of Folders — one per working directory. Each Folder holds auth state: `account_url`, `corezoid_url`, `workspace_id`, `access_token`, `expires_at`, `refresh_token`, `api_login`, `api_secret`, `git_url`, `git_stage_path`, and a cached `project_id` used as a fallback when the marker's `parent_id` is missing. | Mode `0600`; never in git; secrets never leave the user's home directory. |
 | `<workspace>/<stage_id>_<name>.stage.json` | Stage marker at the workspace root. Contains `obj_id` (stage_id) and `parent_id` (project_id). Materialized automatically by the stage's zip during `pull-folder`/auto-pull; parsed by every tool that needs stage/project identity. | Checked into the workspace repo; safe to share. |
 
 The MCP server chooses which Folder to use by matching the current working directory (or `$COREZOID_WORK_DIR`, set by Claude Code / Codex / Kiro) against each `root_path` and picking the longest-prefix match. This means sub-agents launched from any subdirectory of the workspace pick up the right credentials automatically.
@@ -162,7 +162,8 @@ Every field below lives in the current Folder inside `~/.corezoid/config.json`. 
 |---|---|
 | `account_url` | login step 1 — account URL prompt |
 | `corezoid_url` | login step 2.5 — derived from account clients API (or fallback to `account_url` in API-key mode) |
-| `access_token` / `expires_at` | login step 2 — OAuth2 (or manually for on-prem workaround) |
+| `access_token` / `expires_at` | login step 2 — OAuth2 (or manually for on-prem workaround); renewed automatically |
+| `refresh_token` | login step 2 — OAuth2; renews `access_token` |
 | `workspace_id` | login step 3 — workspace selection |
 | `api_login` / `api_secret` | login arguments (API-key auth mode) |
 | `project_id` | cached on first pull-folder / push-process |

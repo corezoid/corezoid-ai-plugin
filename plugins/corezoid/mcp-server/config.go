@@ -45,6 +45,7 @@ type Folder struct {
 	GitStagePath string    `json:"git_stage_path,omitempty"`
 	AccessToken  string    `json:"access_token"`
 	ExpiresAt    time.Time `json:"expires_at,omitempty"`
+	RefreshToken string    `json:"refresh_token,omitempty"`
 	APILogin     string    `json:"api_login"`
 	APISecret    string    `json:"api_secret"`
 	// WSURL is the Git Call build / deploy progress WebSocket address

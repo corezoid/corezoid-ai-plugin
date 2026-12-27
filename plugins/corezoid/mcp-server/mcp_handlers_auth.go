@@ -95,7 +95,9 @@ func resolveAPIURL(buf *loginBuffer, accountURL, token, logSuffix string) {
 // waits, and buf.commit() serialises the single terminal write via
 // UpdateCurrent's flock.
 func handleLogin(ctx context.Context, args map[string]interface{}) (string, bool) {
-	// Refresh in case another process wrote to config since startup.
+	// Refresh in case another process wrote to config since startup. An expired
+	// token is renewed when it can be; when it cannot, the browser flow follows.
+	_ = refreshStoredToken(ctx)
 	syncGlobalsFromCurrent()
 
 	// Capture state BEFORE args are applied — snapStageIDBefore is used at the
@@ -111,8 +113,15 @@ func handleLogin(ctx context.Context, args map[string]interface{}) (string, bool
 		_, _, _, current, _ := authSnapshot()
 		if v != current {
 			// Account URL changed — derived API URL and git mirror URL are no
-			// longer valid for the new host.
+			// longer valid for the new host, and neither are the tokens the old
+			// one issued: the login below must not take them for its own.
+			sameHost := strings.TrimRight(v, "/") == strings.TrimRight(current, "/")
 			buf.stage(func(f *Folder) {
+				if !sameHost {
+					f.AccessToken = ""
+					f.ExpiresAt = time.Time{}
+					f.RefreshToken = ""
+				}
 				f.AccountURL = v
 				f.CorezoidURL = ""
 				f.GitURL = ""
@@ -227,6 +236,7 @@ func handleLogin(ctx context.Context, args map[string]interface{}) (string, bool
 		buf.stage(func(f *Folder) {
 			f.AccessToken = res.AccessToken
 			f.ExpiresAt = res.ExpiresAt
+			f.RefreshToken = res.RefreshToken
 		})
 		snapToken = res.AccessToken
 		tokenExpiry = res.ExpiresAt

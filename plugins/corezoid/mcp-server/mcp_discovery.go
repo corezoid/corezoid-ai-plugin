@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -146,7 +147,11 @@ func fetchStageList(ctx context.Context, companyID string, projectID int64) ([]s
 // in case another process (or a login flow in this process) wrote fresh
 // credentials since startup; if it's still empty, API key credentials
 // (api_login + api_secret) are checked as a fallback.
+//
+// An access token at the end of its life is renewed first, so an hour-long
+// token does not turn into an hourly browser login.
 func ensureTokenAuth() error {
+	refreshErr := refreshStoredToken(context.Background())
 	_, snapToken, _, _, _ := authSnapshot()
 	if snapToken == "" {
 		syncGlobalsFromCurrent()
@@ -157,6 +162,11 @@ func ensureTokenAuth() error {
 		snapAPILogin, snapAPISecret := apiKeySnapshot()
 		if snapAPILogin != "" && snapAPISecret != "" {
 			return nil
+		}
+		if refreshErr != nil && !errors.Is(refreshErr, errRefreshRejected) {
+			// The sign-in may be fine: do not send the user to the browser over
+			// a network failure.
+			return fmt.Errorf("[Error] The access token has expired and could not be renewed: %v. Retry the call; if it keeps failing, run the login tool", refreshErr)
 		}
 		// describeEnvConfigProblems is appended because the most common headless
 		// failure is a COREZOID_* variable that *was* set and then rejected —

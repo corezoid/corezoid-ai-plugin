@@ -41,7 +41,7 @@ File mode must be `0600`; directory `0700`.
 
 ### Access token expired
 
-The token's expiry is stored on the Folder as `expires_at` (RFC3339). If the server reports an expired token, run the `login` MCP tool again — it will overwrite the stale token automatically.
+The token's expiry is stored on the Folder as `expires_at` (RFC3339). Access tokens live about an hour; the MCP server renews them with the `refresh_token` stored next to them, so no action is needed. Run the `login` MCP tool again when a call says you are not authenticated: the session has ended (you signed out in the browser it was opened from, your password was reset, or it was unused for weeks), or the login was made by a plugin version that did not store a refresh token. "The access token has expired and could not be renewed" means the account service was unreachable: retry the call first.
 
 To check expiry manually:
 
@@ -63,7 +63,7 @@ The MCP server loads all credentials and workspace config from a single file:
 
 | File | Contents |
 |------|----------|
-| `~/.corezoid/config.json` | `folders[]` — one entry per working directory. Each has `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `api_login`, `api_secret`, plus cached `project_id` / `git_url` / `git_stage_path`. |
+| `~/.corezoid/config.json` | `folders[]` — one entry per working directory. Each has `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `refresh_token`, `api_login`, `api_secret`, plus cached `project_id` / `git_url` / `git_stage_path`. |
 
 The MCP server picks a Folder by matching the current working directory (or `$COREZOID_WORK_DIR`, set by Claude Code / Codex / Kiro) against each `root_path`; the longest-prefix match wins. Make sure your `root_path` is the absolute path where you are running the client.
 
@@ -91,7 +91,7 @@ Run `lint-process` before pushing to catch most issues locally without an API ca
 
 ### `pull-process` / `pull-folder` returns 401 or 403
 
-- `access_token` is missing or expired → re-run `login`.
+- `access_token` is missing, or expired and could not be renewed → re-run `login`.
 - `workspace_id` or `stage_id` in the current Folder points to a workspace/stage you do not have access to.
 
 ---
@@ -191,7 +191,7 @@ All credentials and per-workspace config live in a single user-level file:
 
 | File | Permissions | Contents |
 |------|-------------|----------|
-| `~/.corezoid/config.json` | `0600`, dir `0700` | `folders[]` — one entry per working directory. Each holds `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `api_login`, `api_secret`, plus cached `project_id` / `git_url` / `git_stage_path`. |
+| `~/.corezoid/config.json` | `0600`, dir `0700` | `folders[]` — one entry per working directory. Each holds `account_url`, `corezoid_url`, `workspace_id`, `stage_id`, `access_token`, `expires_at`, `refresh_token`, `api_login`, `api_secret`, plus cached `project_id` / `git_url` / `git_stage_path`. |
 
 The file lives outside every project tree so nothing can accidentally be committed to git.
 
