@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Fix(mcp): `push-process` builds Git Call nodes, and `deploy-stage` follows progress, on self-hosted installations where a wildcard DNS record makes `ws.<host>` resolve although the socket is served on the API host. The derived address is now dialled, and on failure the API host is tried before giving up; the error lists every address tried. An address set through `ws_url` or `COREZOID_WS_URL` is still the only one used.
+
 ## [3.15.0]
 
 - Security: Go raised from 1.27.4 to 1.27.5 (`go.mod`, `docs/Troubleshooting.md`) for GO-2026-7052 in `net/http`, which `govulncheck` reports. Release binaries are built with it; the `go run` fallback in `run.sh` now needs Go 1.27.5 or a toolchain download.

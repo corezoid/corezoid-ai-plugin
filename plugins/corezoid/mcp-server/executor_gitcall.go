@@ -124,7 +124,7 @@ func (v *Executor) BuildGitCallNodes(nodes []interface{}) error {
 			target = v.wsTarget()
 		}
 		logger.Debug("Building git_call node %s (lang=%s) via %s", g.nodeServerID, g.lang, target.url)
-		if err := v.buildGitCallNode(target, g); err != nil {
+		if err := v.buildGitCallNode(&target, g); err != nil {
 			return fmt.Errorf("git_call build failed for node %q (%s): %w", g.nodeTitle, g.lang, err)
 		}
 		logger.Debug("git_call node %s built", g.nodeServerID)
@@ -135,19 +135,10 @@ func (v *Executor) BuildGitCallNodes(nodes []interface{}) error {
 // buildGitCallNode opens the build WebSocket, starts the build for one node,
 // keeps the socket alive, and returns when the build reports done — or fails /
 // times out. The returned error carries the tail of the build log for context.
-func (v *Executor) buildGitCallNode(target gitCallWSTarget, g gitCallBuild) error {
-	header := http.Header{}
-	header.Set("Authorization", fmt.Sprintf("Simulator %s", v.Token))
-	header.Set("Origin", gitCallWSOrigin(v.APIUrl))
-
-	dialer := &websocket.Dialer{HandshakeTimeout: gitCallWSHandshakeTimeout}
-	conn, resp, err := dialer.DialContext(v.Ctx, target.url, header)
+func (v *Executor) buildGitCallNode(target *gitCallWSTarget, g gitCallBuild) error {
+	conn, err := v.dialWS(target, "build")
 	if err != nil {
-		status := ""
-		if resp != nil {
-			status = " (" + resp.Status + ")"
-		}
-		return fmt.Errorf("build websocket dial %s%s: %w%s", target.url, status, err, target.dialHint())
+		return err
 	}
 	defer conn.Close()
 
@@ -289,6 +280,9 @@ var wsHostResolves = func(ctx context.Context, host string) bool {
 type gitCallWSTarget struct {
 	url    string
 	source string
+	// fallbacks are further derived addresses to dial, in order, when url
+	// cannot be dialled. Empty for an address the user set explicitly.
+	fallbacks []string
 }
 
 // dialHint is appended to a WebSocket dial error: it names the address used,
@@ -300,6 +294,43 @@ func (t gitCallWSTarget) dialHint() string {
 		"workspace's entry of ~/.corezoid/config.json (read on every push, no restart needed) or as the %s "+
 		"environment variable. Do not edit that file yourself: it holds credentials, and this socket is sent the access token.",
 		t.url, t.source, envWSURL)
+}
+
+// dialWS opens the build / deploy-progress WebSocket. A DNS record for the
+// derived ws.<host> does not prove the socket is served there: under a wildcard
+// record any name resolves, and the dial then fails on TLS or the upgrade. So
+// each derived address is tried in turn. The last candidate is the API host
+// itself, which already receives the access token. On success target is narrowed
+// to the address that worked, so later dials skip the failed ones.
+func (v *Executor) dialWS(target *gitCallWSTarget, what string) (*websocket.Conn, error) {
+	header := http.Header{}
+	header.Set("Authorization", fmt.Sprintf("Simulator %s", v.Token))
+	header.Set("Origin", gitCallWSOrigin(v.APIUrl))
+	dialer := &websocket.Dialer{HandshakeTimeout: gitCallWSHandshakeTimeout}
+
+	var failed error
+	for _, addr := range append([]string{target.url}, target.fallbacks...) {
+		conn, resp, err := dialer.DialContext(v.Ctx, addr, header)
+		if err == nil {
+			target.url, target.fallbacks = addr, nil
+			return conn, nil
+		}
+		status := ""
+		if resp != nil {
+			status = " (" + resp.Status + ")"
+		}
+		err = fmt.Errorf("%s websocket dial %s%s: %w", what, addr, status, err)
+		if failed == nil {
+			failed = err
+		} else {
+			failed = fmt.Errorf("%w; then %w", failed, err)
+		}
+		if v.Ctx.Err() != nil {
+			break
+		}
+		logger.Debug("%v", err)
+	}
+	return nil, fmt.Errorf("%w%s", failed, target.dialHint())
 }
 
 // wsTarget resolves the WebSocket address for this executor. Precedence:
@@ -322,11 +353,11 @@ func (v *Executor) wsTarget() gitCallWSTarget {
 // configured is called only when COREZOID_WS_URL is unset.
 func resolveGitCallWSTarget(ctx context.Context, configured func() string, apiURL string) gitCallWSTarget {
 	if override := strings.TrimSpace(os.Getenv(envWSURL)); override != "" {
-		return gitCallWSTarget{override, "set by " + envWSURL}
+		return gitCallWSTarget{url: override, source: "set by " + envWSURL}
 	}
 	if configured != nil {
 		if c := strings.TrimSpace(configured()); c != "" {
-			return gitCallWSTarget{c, "set by ws_url in ~/.corezoid/config.json"}
+			return gitCallWSTarget{url: c, source: "set by ws_url in ~/.corezoid/config.json"}
 		}
 	}
 	if ctx == nil {
@@ -334,19 +365,19 @@ func resolveGitCallWSTarget(ctx context.Context, configured func() string, apiUR
 	}
 	source := fmt.Sprintf("derived from the API URL %q", apiURL)
 	candidates := gitCallWSCandidates(apiURL)
-	for _, c := range candidates {
+	for i, c := range candidates {
 		if u, err := url.Parse(c); err == nil && wsHostResolves(ctx, u.Hostname()) {
-			return gitCallWSTarget{c, source}
+			return gitCallWSTarget{url: c, source: source, fallbacks: candidates[i+1:]}
 		}
 	}
-	return gitCallWSTarget{candidates[0], source + " (its host did not resolve)"}
+	return gitCallWSTarget{url: candidates[0], source: source + " (its host did not resolve)"}
 }
 
 // gitCallWSCandidates lists the WebSocket addresses to try for apiURL, in
 // order. Cloud serves the socket on a sibling host
 // (https://admin.corezoid.com -> wss://ws.corezoid.com/api/1/sock_json);
-// self-hosted installs often have no ws.<domain> record and serve it on the
-// API host itself, so that host is the fallback.
+// self-hosted installs often have no ws.<domain> record, or only a wildcard one,
+// and serve it on the API host itself, so that host is the fallback.
 func gitCallWSCandidates(apiURL string) []string {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Host == "" {

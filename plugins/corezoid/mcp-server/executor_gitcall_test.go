@@ -3,10 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/gorilla/websocket"
 )
 
 // stubWSHostResolves makes only the given hosts resolve for the test.
@@ -84,7 +91,7 @@ func TestBuildGitCallNode_DialErrorNamesAddressAndSetting(t *testing.T) {
 	t.Setenv("COREZOID_WS_URL", "")
 	v := &Executor{Ctx: context.Background(), APIUrl: "https://corezoid.corp.example"}
 	target := gitCallWSTarget{url: "ws://127.0.0.1:1/api/1/sock_json", source: `derived from the API URL "https://corezoid.corp.example"`}
-	err := v.buildGitCallNode(target, gitCallBuild{nodeServerID: "n1", lang: "python"})
+	err := v.buildGitCallNode(&target, gitCallBuild{nodeServerID: "n1", lang: "python"})
 	if err == nil {
 		t.Fatal("expected a dial error")
 	}
@@ -93,6 +100,92 @@ func TestBuildGitCallNode_DialErrorNamesAddressAndSetting(t *testing.T) {
 		"ask the user", "Do not edit that file yourself"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("dial error missing %q:\n%v", want, err)
+		}
+	}
+}
+
+// TestGitCallWSURL_WildcardDNSKeepsAPIHostAsFallback: under a wildcard DNS
+// record ws.<host> resolves although nothing serves the socket there, so the
+// API host must stay available for the dial. An address the user set must not
+// be replaced by a guess.
+func TestGitCallWSURL_WildcardDNSKeepsAPIHostAsFallback(t *testing.T) {
+	t.Setenv("COREZOID_WS_URL", "")
+	stubWSHostResolves(t, "ws.corezoid.corp.example", "corezoid.corp.example")
+
+	got := resolveGitCallWSTarget(nil, nil, "https://corezoid.corp.example")
+	if got.url != "wss://ws.corezoid.corp.example/api/1/sock_json" ||
+		len(got.fallbacks) != 1 || got.fallbacks[0] != "wss://corezoid.corp.example/api/1/sock_json" {
+		t.Errorf("target = %+v, want ws. host with the API host as fallback", got)
+	}
+
+	configured := func() string { return "wss://socket.corp.example/api/1/sock_json" }
+	if got := resolveGitCallWSTarget(nil, configured, "https://corezoid.corp.example"); len(got.fallbacks) != 0 {
+		t.Errorf("configured address has fallbacks: %+v", got)
+	}
+	t.Setenv("COREZOID_WS_URL", "wss://env.corp.example/api/1/sock_json")
+	if got := resolveGitCallWSTarget(nil, nil, "https://corezoid.corp.example"); len(got.fallbacks) != 0 {
+		t.Errorf("env address has fallbacks: %+v", got)
+	}
+}
+
+// TestDialWS_FallsBack covers both ways a ws.<host> that resolves can fail: a
+// certificate that does not cover it, and a server that refuses the upgrade.
+func TestDialWS_FallsBack(t *testing.T) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := up.Upgrade(w, r, nil); err == nil {
+			_ = c.Close()
+		}
+	}))
+	defer good.Close()
+	var hits atomic.Int32
+	notFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer notFound.Close()
+	badCert := httptest.NewUnstartedServer(http.NotFoundHandler())
+	badCert.Config.ErrorLog = log.New(io.Discard, "", 0)
+	badCert.StartTLS()
+	defer badCert.Close()
+	ws := func(s *httptest.Server) string { return "ws" + strings.TrimPrefix(s.URL, "http") }
+
+	v := &Executor{Ctx: context.Background(), APIUrl: "https://corezoid.corp.example"}
+	for name, bad := range map[string]*httptest.Server{"bad certificate": badCert, "no socket": notFound} {
+		target := gitCallWSTarget{url: ws(bad), source: "derived", fallbacks: []string{ws(good)}}
+		conn, err := v.dialWS(&target, "build")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_ = conn.Close()
+		if target.url != ws(good) || len(target.fallbacks) != 0 {
+			t.Errorf("%s: target not narrowed to the working address: %+v", name, target)
+		}
+	}
+
+	// The narrowed target does not dial the failed address again.
+	target := gitCallWSTarget{url: ws(notFound), fallbacks: []string{ws(good)}}
+	before := hits.Load()
+	for i := 0; i < 2; i++ {
+		conn, err := v.dialWS(&target, "build")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.Close()
+	}
+	if n := hits.Load() - before; n != 1 {
+		t.Errorf("failed address dialled %d times, want 1", n)
+	}
+
+	// All fail: the error names every address and the setting.
+	target = gitCallWSTarget{url: ws(badCert), source: "derived", fallbacks: []string{ws(notFound)}}
+	_, err := v.dialWS(&target, "build")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{ws(badCert), ws(notFound), "404", `"ws_url"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q:\n%v", want, err)
 		}
 	}
 }
