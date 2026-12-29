@@ -6,9 +6,10 @@ package main
 // with HTTP 200, and a wrong token shows up only as an isError tool result,
 // which rate limits and monitoring at the edge do not see.
 //
-// The issuer is asked once per token and the answer is cached. Only a clear
-// 401 from the issuer refuses a request. A timeout, a 5xx or any other answer
-// lets it through: the API behind the server checks the token on every call,
+// The issuer is asked once per token and the answer is cached. A 401, and an
+// answer that the request itself is malformed (400, 413, 414, 431: the token is
+// the only part of it that comes from the caller), refuse a request. A timeout,
+// a 5xx or any other answer lets it through: the API behind the server checks the token on every call,
 // so an outage of the issuer must not take this server down.
 
 import (
@@ -33,6 +34,7 @@ const (
 	verifyValidTTL   = 5 * time.Minute
 	verifyInvalidTTL = time.Minute
 	verifyMaxEntries = 10000
+	verifyMaxToken   = 4096 // tokens of Account are several times shorter; a longer one is refused by its proxy with 400
 )
 
 type verifiedToken struct {
@@ -71,6 +73,9 @@ func newTokenVerifier(url string, enforce bool) *tokenVerifier {
 }
 
 func (v *tokenVerifier) verify(ctx context.Context, token string) tokenVerdict {
+	if len(token) > verifyMaxToken {
+		return tokenInvalid
+	}
 	key := sha256.Sum256([]byte(token))
 	v.mu.Lock()
 	hit, ok := v.known[key]
@@ -113,7 +118,8 @@ func (v *tokenVerifier) ask(ctx context.Context, token string) tokenVerdict {
 	switch resp.StatusCode {
 	case http.StatusOK:
 		return tokenValid
-	case http.StatusUnauthorized:
+	case http.StatusUnauthorized, http.StatusBadRequest, http.StatusRequestEntityTooLarge,
+		http.StatusRequestURITooLong, http.StatusRequestHeaderFieldsTooLarge:
 		return tokenInvalid
 	default:
 		return tokenUnknown

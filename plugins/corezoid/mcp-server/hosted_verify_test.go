@@ -23,6 +23,8 @@ func fakeIssuer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 			_, _ = w.Write([]byte(`{}`))
 		case r.Header.Get("Authorization") == "Simulator down":
 			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.Header.Get("Authorization") == "Simulator malformed":
+			w.WriteHeader(http.StatusBadRequest)
 		default:
 			w.WriteHeader(http.StatusUnauthorized)
 		}
@@ -56,6 +58,21 @@ func TestTokenVerifierCachesClearAnswersOnly(t *testing.T) {
 	ask("bad", tokenInvalid, 5)
 	now = now.Add(verifyValidTTL)
 	ask("good", tokenValid, 6)
+}
+
+// A token so long that the proxy of the issuer answers 400 must not pass as "unknown".
+func TestTokenVerifierMalformedOrOversizedIsInvalid(t *testing.T) {
+	issuer, calls := fakeIssuer(t)
+	v := newTokenVerifier(issuer.URL+"/face/api/1/workspaces", true)
+	if got := v.verify(context.Background(), "malformed"); got != tokenInvalid {
+		t.Errorf("400 from the issuer: verdict %s, want %s", got, tokenInvalid)
+	}
+	if got := v.verify(context.Background(), strings.Repeat("a", verifyMaxToken+1)); got != tokenInvalid {
+		t.Errorf("oversized token: verdict %s, want %s", got, tokenInvalid)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("issuer calls %d, want 1: an oversized token is not sent", got)
+	}
 }
 
 func TestTokenVerifierUnreachableIssuerIsUnknown(t *testing.T) {
