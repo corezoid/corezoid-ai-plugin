@@ -273,3 +273,18 @@ func TestTokenVerifierPausesOnTimeout(t *testing.T) {
 		t.Errorf("issuer calls %d, want 1", got)
 	}
 }
+
+// The proxy of the issuer answers 400 to a token that does not fit its header
+// buffer; that is an answer about the token, not an outage.
+func TestTokenVerifierMalformedIsInvalid(t *testing.T) {
+	for _, code := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge,
+		http.StatusRequestURITooLong, http.StatusRequestHeaderFieldsTooLarge} {
+		v := newTokenVerifier("https://issuer.example", true)
+		v.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Body: http.NoBody}, nil
+		})
+		if got := v.verify(context.Background(), "long"); got != tokenInvalid {
+			t.Errorf("issuer answered %d: verdict %s, want %s", code, got, tokenInvalid)
+		}
+	}
+}

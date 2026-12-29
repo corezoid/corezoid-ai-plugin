@@ -2,9 +2,9 @@ package main
 
 // Token verification for the hosted server.
 //
-// The issuer is asked once per token and the answer is cached. Only a clear
-// 401 from the issuer refuses a request. A timeout, a 5xx or any other answer
-// lets it through, so an outage of the issuer does not take this server down.
+// The issuer is asked once per token and the answer is cached. A 401
+// or "malformed request" (400, 413, 414, 431) from the issuer refuses a
+// request. A timeout, a 5xx or any other answer lets it through, so an outage of the issuer does not take this server down.
 // An unreachable issuer is not asked again for verifyPause. Parallel requests
 // with one token share one question, and a request over verifyMaxParallel open
 // questions goes through unchecked.
@@ -158,7 +158,10 @@ func (v *tokenVerifier) ask(ctx context.Context, token string) (verdict tokenVer
 	switch resp.StatusCode {
 	case http.StatusOK:
 		return tokenValid, false
-	case http.StatusUnauthorized:
+	case http.StatusUnauthorized, http.StatusBadRequest, http.StatusRequestEntityTooLarge,
+		http.StatusRequestURITooLong, http.StatusRequestHeaderFieldsTooLarge:
+		// The token is the only part of the question that comes from the caller,
+		// so "your request is malformed" is an answer about the token.
 		return tokenInvalid, false
 	default:
 		return tokenUnknown, false
